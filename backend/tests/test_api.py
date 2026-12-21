@@ -1,0 +1,328 @@
+"""Isolated SQLite checks for instant publishing and moderation."""
+
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+from backend import app as web, storage
+
+JPEG = "data:image/jpeg;base64,/9j/2Q=="
+PRODUCT = dict(name="Example", tagline="A useful example website", description="An example product for this test.", category="Productivity", pricing="Free", url="https://example.org", logo=JPEG, shot=JPEG, preview=JPEG, submit=True)
+
+
+class Journey(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        for obj, key, value in [
+            (storage, "DSN", ""),
+            (storage, "LOCAL", Path(temp.name) / "test.sqlite3"),
+            (web, "SUPA", ""),
+            (web, "PUBLIC", ""),
+            (web, "codes", {}),
+            (web, "visit_buckets", {}),
+            (web, "publish_buckets", {}),
+        ]:
+            mocked = patch.object(obj, key, value)
+            mocked.start()
+            self.addCleanup(mocked.stop)
+        with storage.transaction(init=True):
+            pass
+        mocked = patch.object(web, "fetch", side_effect=lambda url, limit: (url, "text/html", b"<title>Example</title>"))
+        mocked.start()
+        self.addCleanup(mocked.stop)
+
+    def client(self):
+        c = TestClient(web.app, base_url=web.ORIGIN, headers={"origin": web.ORIGIN, "x-rankrush": "1"})
+        self.addCleanup(c.close)
+        self.state(c)
+        return c
+
+    def state(self, c):
+        r = c.get("/api/state")
+        self.assertEqual(r.status_code, 200)
+        return r.json()
+
+    def post(self, c, path, payload=None, status=200):
+        r = c.post("/api/" + path, json=payload or {})
+        self.assertEqual(r.status_code, status, r.text[:250])
+        return r.json()
+
+    def login(self, c, name):
+        mail = name + "@example.org"
+        with patch("builtins.print"):
+            self.post(c, "code", {"email": mail})
+        data = dict(email=mail, code=web.codes[mail][0], name=name, role="Student")
+        self.post(c, "login", data)
+        self.post(c, "login", data, 401)
+        return c
+
+    def test_login_and_boundaries(self):
+        c = self.client()
+        self.post(c, "products", PRODUCT, 401)
+        self.post(c, "metadata", {"url": "https://example.org"}, 401)
+        self.post(c, "login", {"email": "bad@example.org", "code": "123456"}, 401)
+        self.assertEqual(c.post("/api/code", headers={"origin": "https://example.org"}).status_code, 403)
+        self.login(c, "local")
+        self.post(c, "products", dict(PRODUCT, url="http://example.org"), 400)
+        self.post(c, "products", dict(PRODUCT, preview="data:image/jpeg;base64,AA=="), 400)
+        self.post(c, "logout")
+        self.assertIsNone(self.state(c)["user"])
+
+    def test_instant_publish_duplicate_and_migration(self):
+        builder = self.login(self.client(), "builder")
+        pid = self.post(builder, "products", dict(PRODUCT, submit=False))["id"]
+        self.assertEqual(self.state(builder)["mine"][0]["status"], "draft")
+        self.assertFalse(self.state(builder)["mine"][0]["links"])
+        self.post(builder, "products", dict(PRODUCT, id=pid))
+        mine = self.state(builder)["mine"][0]
+        self.assertEqual(mine["status"], "published")
+        self.assertEqual(len(mine["links"]), 5)
+        self.assertEqual(self.state(builder)["products"][0]["id"], pid)
+        self.post(builder, "products", dict(PRODUCT, url="https://www.example.org/?ref=1"), 409)
+        self.post(builder, "products", dict(PRODUCT, id=pid), 409)
+        self.assertIn("og:image", builder.get("/p/" + pid).text)
+        with storage.transaction() as db:
+            db.query("UPDATE listings SET status='under_review',published=NULL WHERE id=?", pid)
+            db.query("DELETE FROM links WHERE product=?", pid)
+            before = db.one("SELECT COUNT(*) AS n FROM ledger")["n"]
+            web.migrate_pending(db)
+            web.migrate_pending(db)
+            self.assertEqual(db.one("SELECT status FROM listings WHERE id=?", pid)["status"], "published")
+            self.assertEqual(db.one("SELECT COUNT(*) AS n FROM links WHERE product=?", pid)["n"], 5)
+            self.assertEqual(db.one("SELECT COUNT(*) AS n FROM ledger")["n"], before)
+
+    def test_unavailable_website_cannot_publish(self):
+        c = self.login(self.client(), "unavailable")
+        with patch.object(web, "fetch", side_effect=web.FetchError("Website is unavailable.")):
+            self.post(c, "products", PRODUCT, 400)
+        self.assertFalse(self.state(c)["mine"])
+
+    def test_referrals_rankings_reviews_rewards_and_reports(self):
+        owner = self.login(self.client(), "owner")
+        other = self.login(self.client(), "other")
+        pid = self.post(owner, "products", PRODUCT)["id"]
+        second = self.post(other, "products", dict(PRODUCT, name="Second", url="https://second.example.org"))["id"]
+        links = {i["channel"]: i["code"] for i in self.state(owner)["mine"][0]["links"]}
+        visit = "visit/" + pid
+        self.assertEqual(self.post(owner, visit, {"code": links["x"]})["points"], 0)
+        guest = self.client()
+        self.assertEqual(self.post(guest, visit, {"code": "bad"})["points"], 0)
+        self.assertEqual(self.post(guest, visit, {"code": links["x"]})["points"], 3)
+        self.assertEqual(self.post(guest, visit, {"code": links["linkedin"]})["points"], 0)
+        bot = self.client()
+        bot.headers["user-agent"] = "Twitterbot"
+        self.assertEqual(self.post(bot, visit, {"code": links["x"]})["points"], 0)
+        rows = self.state(owner)["products"]
+        top = next(p for p in rows if p["id"] == pid)
+        lower = next(p for p in rows if p["id"] == second)
+        self.assertEqual((top["rank"], top["next_points"], top["top_points"]), (1, 0, 0))
+        self.assertEqual((lower["rank"], lower["next_points"], lower["top_points"]), (2, 4, 4))
+        self.login(guest, "visitor")
+        self.assertEqual(self.state(owner)["stats"]["balance"], 8)
+        self.post(guest, "products", dict(PRODUCT, name="Third", url="https://third.example.org"))
+        self.assertEqual(self.state(owner)["stats"]["balance"], 18)
+        self.post(guest, "products", dict(PRODUCT, name="Fourth", url="https://fourth.example.org"))
+        self.assertEqual(self.state(owner)["stats"]["balance"], 18)
+        self.post(guest, "review/" + pid, {"rating": 5, "body": "Helpful."})
+        self.assertEqual(next(p for p in self.state(owner)["products"] if p["id"] == pid)["stars"], 5)
+        self.post(owner, "report/" + pid, {"reason": "This is my own listing."}, 403)
+        self.post(guest, "report/" + pid, {"reason": "This product appears suspicious."})
+        self.assertFalse(self.state(owner)["queue"])
+        with storage.transaction() as db:
+            db.query("UPDATE people SET admin=1 WHERE email='other@example.org'")
+        self.assertEqual(self.state(other)["queue"][0]["id"], pid)
+        self.post(other, "moderate/" + pid, {"action": "dismiss", "reason": "Listing is valid."})
+        self.assertFalse(self.state(other)["queue"])
+        self.post(guest, "report/" + pid, {"reason": "A new suspicious detail."})
+        self.post(other, "moderate/" + pid, {"action": "hide", "reason": "Confirmed suspicious."})
+        self.assertEqual(guest.get("/api/product/" + pid).status_code, 404)
+        self.assertEqual(self.state(owner)["mine"][0]["status"], "suspended")
+        self.assertEqual(self.state(owner)["stats"]["balance"], 18)
+        self.post(owner, "analytics", status=409)
+        other_links = {i["channel"]: i["code"] for i in self.state(other)["mine"][0]["links"]}
+        for _ in range(25):
+            self.assertEqual(self.post(self.client(), "visit/" + second, {"code": other_links["generic"]})["points"], 2)
+        before = self.state(other)
+        self.post(other, "analytics")
+        after = self.state(other)
+        self.assertEqual(after["stats"]["balance"], before["stats"]["balance"] - 50)
+        self.assertEqual(after["stats"]["lifetime"], before["stats"]["lifetime"])
+        self.assertEqual(next(p for p in after["products"] if p["id"] == second)["points"], next(p for p in before["products"] if p["id"] == second)["points"])
+        self.assertIn("sources", after["mine"][0])
+        with patch.object(web, "now", return_value=web.now() + 172801):
+            self.login(other, "other")
+            self.assertNotIn("sources", self.state(other)["mine"][0])
+
+    def test_metadata_and_supabase_boundary(self):
+        c = self.login(self.client(), "lookup")
+        with patch.object(web, "inspect", return_value={"name": "Example", "description": "Found"}) as lookup:
+            self.assertEqual(self.post(c, "metadata", {"url": "https://example.org"})["name"], "Example")
+            lookup.assert_called_once()
+        with patch.object(web, "SUPA", "https://example.org"), patch.object(web, "PUBLIC", "sb_publishable_example"), patch.object(web.httpx, "get") as lookup:
+            self.post(c, "code", {"email": "test@example.org"}, 403)
+            lookup.return_value.status_code = 401
+            self.post(c, "login", {"access": "invalid"}, 401)
+            lookup.return_value.status_code = 200
+            lookup.return_value.json.return_value = {"email": "hosted@example.org", "id": "hosted"}
+            self.post(c, "login", {"access": "fake"}, 403)
+
+    def test_rank_gaps_and_ties(self):
+        c = self.login(self.client(), "ranker")
+        uid = self.state(c)["user"]["id"]
+        with storage.transaction() as db:
+            db.query(
+                "INSERT INTO subscriptions(person,plan,expires,updated) VALUES(?,'premium',?,?)",
+                uid, web.now() + 86400 * 30, web.now(),
+            )
+        ids = []
+        for n, score in enumerate((500, 350, 300)):
+            pid = self.post(c, "products", dict(PRODUCT, name=f"Rank {n}", url=f"https://rank{n}.example.org"))["id"]
+            ids.append(pid)
+            with storage.transaction() as db:
+                db.query("INSERT INTO ledger VALUES(?,?,?,?,?,?,?)", f"rank:{n}", uid, pid, score, "visit", web.week(), web.now())
+        rows = {row["id"]: row for row in self.state(c)["products"]}
+        self.assertEqual((rows[ids[2]]["rank"], rows[ids[2]]["next_points"], rows[ids[2]]["top_points"]), (3, 51, 201))
+        self.assertEqual((rows[ids[1]]["rank"], rows[ids[1]]["next_points"], rows[ids[1]]["top_points"]), (2, 151, 151))
+        with storage.transaction() as db:
+            db.query("UPDATE ledger SET amount=500 WHERE dedupe='rank:1'")
+        rows = {row["id"]: row for row in self.state(c)["products"]}
+        self.assertEqual((rows[ids[0]]["rank"], rows[ids[0]]["next_points"], rows[ids[0]]["top_points"]), (1, 0, 0))
+        self.assertEqual((rows[ids[1]]["rank"], rows[ids[1]]["next_points"], rows[ids[1]]["top_points"]), (1, 0, 0))
+        self.assertEqual((rows[ids[2]]["rank"], rows[ids[2]]["next_points"], rows[ids[2]]["top_points"]), (3, 201, 201))
+
+    def test_timeframes_live_stats_and_spam_protection(self):
+        owner = self.login(self.client(), "statsowner")
+        p1 = self.post(owner, "products", dict(PRODUCT, name="Alpha", url="https://alpha.example.org"))["id"]
+        p2 = self.post(owner, "products", dict(PRODUCT, name="Beta", url="https://beta.example.org"))["id"]
+        links1 = {i["channel"]: i["code"] for i in self.state(owner)["mine"][0 if self.state(owner)["mine"][0]["id"] == p1 else 1]["links"]}
+        owner_id = self.state(owner)["user"]["id"]
+        # Seed historical (last week / old) points for p2 so all-time != weekly != today.
+        with storage.transaction() as db:
+            old_ts = web.now() - 86400 * 10
+            db.query("INSERT INTO ledger VALUES(?,?,?,?,?,?,?)", "hist:p2", owner_id, p2, 20, "visit", "2020-01-06", old_ts)
+        # Validated visit today on p1 earns 3 pts (2 visit + 1 share).
+        guest = self.client()
+        self.assertEqual(self.post(guest, "visit/" + p1, {"code": links1["x"]})["points"], 3)
+        # Duplicate visit in same week earns 0.
+        self.assertEqual(self.post(guest, "visit/" + p1, {"code": links1["x"]})["points"], 0)
+        # Expanded bot filter blocks scrapers and empty UAs.
+        for ua in ("curl/8.4.0", "python-requests/2.31", "short"):
+            bot = self.client()
+            bot.headers["user-agent"] = ua
+            self.assertEqual(self.post(bot, "visit/" + p1, {"code": links1["generic"]})["points"], 0)
+        st = self.state(owner)
+        by_id = {p["id"]: p for p in st["products"]}
+        # All-time leader is p2 (20 pts); weekly & today leader is p1 (3 pts).
+        self.assertEqual(by_id[p2]["rank_all"], 1)
+        self.assertEqual(by_id[p1]["rank_week"], 1)
+        self.assertEqual(by_id[p1]["rank_today"], 1)
+        self.assertEqual(st["claim_top"]["all"], 21)
+        self.assertEqual(st["claim_top"]["weekly"], 4)
+        self.assertEqual(st["claim_top"]["today"], 4)
+        self.assertEqual(st["live"]["products_count"], 2)
+        self.assertGreaterEqual(st["live"]["online_now"], 1)
+        self.assertGreaterEqual(st["live"]["visitors_total"], 1)
+        self.assertGreaterEqual(st["live"]["points_today"], 3)
+        self.assertTrue(len(st["recent_events"]) >= 1)
+        # Automated spam screening blocks repetitive/link-stuffed descriptions.
+        spam_desc = " ".join(["https://spam.example.org/" + str(i) for i in range(6)])
+        self.post(owner, "products", dict(PRODUCT, name="Spam", url="https://spam1.example.org", description=spam_desc), 400)
+        self.post(owner, "products", dict(PRODUCT, name="Repeat", url="https://spam2.example.org", description="aaaaaaaaaaaaaaaaaaaa"), 400)
+        # Detail endpoint returns live counters.
+        detail = owner.get("/api/product/" + p1).json()
+        self.assertEqual(detail["points_today"], 3)
+        self.assertEqual(detail["visitors"], 1)
+
+    def test_single_link_free_limit_rewards_and_premium(self):
+        # 1. Free listing limit = 2 active products per builder
+        founder = self.login(self.client(), "limitfounder")
+        p1 = self.post(founder, "products", dict(PRODUCT, name="Prod One", url="https://one.example.org"))["id"]
+        p2 = self.post(founder, "products", dict(PRODUCT, name="Prod Two", url="https://two.example.org"))["id"]
+        self.post(founder, "products", dict(PRODUCT, name="Prod Three", url="https://three.example.org"), 403)
+
+        # Draft is still allowed beyond 2? Actually publishing is blocked at 2 active!
+        draft_id = self.post(founder, "products", dict(PRODUCT, name="Draft Three", url="https://draft3.example.org", submit=False))["id"]
+        self.post(founder, "products", dict(PRODUCT, id=draft_id, name="Draft Three", url="https://draft3.example.org", submit=True), 403)
+
+        # 2. Single primary referral link + automatic referrer platform detection & src param
+        mine_p1 = next(item for item in self.state(founder)["mine"] if item["id"] == p1)
+        primary_code = mine_p1["primary_code"]
+        self.assertTrue(primary_code)
+        # Visit via single link with Reddit referrer -> auto-detected as reddit (+2 visit + +1 share = 3)
+        g_reddit = self.client()
+        r1 = self.post(g_reddit, "visit/" + p1, {"code": primary_code, "referrer": "https://www.reddit.com/r/SideProject"})
+        self.assertEqual((r1["points"], r1["channel"]), (3, "reddit"))
+        # Visit via single link with built-in src=linkedin -> (+2 visit + +1 share = 3)
+        g_li = self.client()
+        r2 = self.post(g_li, "visit/" + p1, {"code": primary_code, "src": "linkedin"})
+        self.assertEqual((r2["points"], r2["channel"]), (3, "linkedin"))
+        # Outbound click deduplicated per device/day and attributes channel
+        self.post(g_reddit, "out/" + p1, {"code": primary_code, "referrer": "https://www.reddit.com/r/SideProject"})
+        self.post(g_reddit, "out/" + p1, {"code": primary_code, "referrer": "https://www.reddit.com/r/SideProject"})
+        self.assertEqual(self.state(founder)["builder_totals"]["clicks"], 1)
+        # Builder-wide totals summed across products
+        self.assertEqual(self.state(founder)["builder_totals"]["visitors"], 2)
+
+        # 3. Free accounts cannot remove watermark or set custom domain (money-only)
+        self.post(founder, "premium/domain/" + p1, {"domain": "custom.example.org"}, 403)
+        self.post(founder, "premium/preview/" + p1, {"bg": "#ffffff", "accent": "#111111", "show_watermark": False}, 403)
+        # Analytics endpoint gated until unlocked or Premium
+        self.assertEqual(founder.get("/api/analytics/" + p1).status_code, 403)
+
+        # 4. Seed enough points to test 50-pt Analytics, 100-pt Customize, and 250-pt Featured rewards
+        uid = self.state(founder)["user"]["id"]
+        with storage.transaction() as db:
+            db.query("INSERT INTO ledger VALUES(?,?,?,?,?,?,?)", "bonus:seed", uid, p1, 400, "visit", web.week(), web.now())
+        before_rank_pts = next(r for r in self.state(founder)["products"] if r["id"] == p1)["points"]
+        # 50-pt analytics unlock
+        self.post(founder, "analytics")
+        an = founder.get("/api/analytics/" + p1)
+        self.assertEqual(an.status_code, 200)
+        an_data = an.json()
+        self.assertEqual(an_data["unique_visitors"], 2)
+        self.assertEqual(an_data["website_clicks"], 1)
+        self.assertEqual(an_data["conversion_rate"], 50.0)
+        self.assertTrue(len(an_data["peak_hours"]) == 24)
+        self.assertTrue(len(an_data["ranking_history"]) >= 1)
+        # 100-pt card customization unlock & save
+        self.post(founder, "rewards/customize/" + p1)
+        self.post(founder, "card-style/" + p1, {
+            "bg_color": "#fff7ed",
+            "bg_end": "#ffedd5",
+            "glow_border": True,
+            "cta_label": "Try Now",
+            "offer_code": "LAUNCH20",
+            "offer_text": "20% off",
+            "banner_url": "https://example.org/banner.png",
+            "demo_url": "https://example.org/demo.mp4",
+            "extra_shots": ["https://example.org/s1.png"],
+        })
+        # 250-pt featured placement (separate strip, does not reduce weekly points!)
+        self.post(founder, "rewards/featured/" + p1)
+        st = self.state(founder)
+        self.assertEqual(st["stats"]["balance"], 6)  # 406 - 50 - 100 - 250 = 6
+        self.assertEqual(next(r for r in st["products"] if r["id"] == p1)["points"], before_rank_pts)
+        self.assertEqual(len(st["featured"]), 1)
+        self.assertEqual(st["featured"][0]["id"], p1)
+        self.assertEqual(st["featured"][0]["card_style"]["offer_code"], "LAUNCH20")
+
+        # 5. Admin grants Paid Premium -> unlocks unlimited listings, custom domain, watermark removal
+        admin = self.login(self.client(), "adminboss")
+        with storage.transaction() as db:
+            db.query("UPDATE people SET admin=1 WHERE email='adminboss@example.org'")
+        self.post(admin, "admin/plan", {"email": "limitfounder@example.org", "plan": "premium", "days": 30})
+        # Can now publish a 3rd product!
+        p3 = self.post(founder, "products", dict(PRODUCT, id=draft_id, name="Draft Three", url="https://draft3.example.org", submit=True))["id"]
+        self.assertEqual(p3, draft_id)
+        # Can connect custom domain & remove watermark
+        dom = self.post(founder, "premium/domain/" + p1, {"domain": "app.launchpad.example.org"})
+        self.assertTrue(dom["token"].startswith("rankrush-verify="))
+        self.post(founder, "premium/preview/" + p1, {"bg": "#ffffff", "accent": "#ea580c", "show_watermark": False})
+        preview_resp = founder.get("/preview/" + p1 + ".jpg")
+        self.assertEqual(preview_resp.status_code, 200)
+        self.assertTrue(preview_resp.content.startswith(b"\xff\xd8"))
+        # Analytics stays accessible via Premium
+        self.assertTrue(founder.get("/api/analytics/" + p1).json()["via_premium"])

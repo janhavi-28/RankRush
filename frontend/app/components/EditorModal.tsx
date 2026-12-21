@@ -1,0 +1,289 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { ArrowRight, Check, RefreshCw } from "lucide-react";
+import { Logo } from "./Logo";
+import {
+  api,
+  categories,
+  fallbackImage,
+  imageToJpeg,
+  prices,
+  type Full,
+} from "../types";
+
+export function EditorModal({
+  initial,
+  prefillUrl,
+  prefillCategory,
+  save,
+  busy,
+}: {
+  initial?: Full;
+  prefillUrl?: string;
+  prefillCategory?: string;
+  save: (data: any) => void;
+  busy: boolean;
+}) {
+  const [logo, setLogo] = useState(initial?.logo || "");
+  const [shot, setShot] = useState(initial?.shot || "");
+  const [error, setError] = useState("");
+  const [fetching, setFetching] = useState(false);
+  const [fetched, setFetched] = useState(false);
+  const [preview, setPreview] = useState<any>(null);
+  const form = useRef<HTMLFormElement>(null);
+  const autoFetchedRef = useRef(false);
+
+  async function fetchDetails(rawUrl: string) {
+    const trimmed = rawUrl.trim();
+    if (!trimmed || fetching) return;
+    setFetching(true);
+    setError("");
+    try {
+      const info = await api("metadata", { url: trimmed });
+      for (const key of ["name", "tagline", "description"]) {
+        const field = form.current?.elements.namedItem(key) as
+          | HTMLInputElement
+          | HTMLTextAreaElement
+          | null;
+        if (field && info[key] && (!field.value || !fetched)) {
+          field.value = info[key];
+        }
+      }
+      if (info.logo) setLogo(info.logo);
+      if (info.shot) setShot(info.shot);
+      setFetched(true);
+      if (!info.name && !info.description) {
+        setError("No metadata was found. Enter the details manually.");
+      }
+    } catch (problem: any) {
+      setError(
+        problem.message +
+          " You can enter details manually, but the website must be reachable to publish.",
+      );
+    } finally {
+      setFetching(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!initial && prefillUrl && !autoFetchedRef.current) {
+      autoFetchedRef.current = true;
+      fetchDetails(prefillUrl);
+    }
+  }, [initial, prefillUrl]);
+
+  function collect() {
+    const fields = Object.fromEntries(new FormData(form.current!).entries());
+    return {
+      ...fields,
+      id: initial?.id || "",
+      logo: logo || fallbackImage(String(fields.name), 200),
+      shot: shot || fallbackImage(String(fields.name), 800),
+    };
+  }
+
+  const startUrl = initial?.url || prefillUrl || "";
+  const startCat = initial?.category || prefillCategory || categories[0];
+
+  return (
+    <>
+      <h2>{initial ? "Edit listing" : "List your product"}</h2>
+      <p className="rr-modal-lead">
+        Publishes straight to the leaderboard after automated URL and spam
+        checks. No manual approval queue.
+      </p>
+
+      <form
+        ref={form}
+        hidden={Boolean(preview)}
+        onSubmit={(e) => {
+          e.preventDefault();
+          setError("");
+          setPreview(collect());
+        }}
+      >
+        <label className="rr-label">
+          Product website URL
+          <input
+            name="url"
+            type="url"
+            required
+            pattern="https://.+"
+            defaultValue={startUrl}
+            placeholder="https://yourproduct.com"
+            onBlur={(e) => {
+              if (e.currentTarget.value && e.currentTarget.value !== initial?.url) {
+                fetchDetails(e.currentTarget.value);
+              }
+            }}
+          />
+        </label>
+
+        <button
+          type="button"
+          className="rr-btn rr-btn-outline rr-btn-wide"
+          disabled={fetching}
+          onClick={() =>
+            fetchDetails(
+              (form.current?.elements.namedItem("url") as HTMLInputElement).value,
+            )
+          }
+        >
+          <RefreshCw size={14} className={fetching ? "rr-spin" : ""} aria-hidden="true" />
+          <span>{fetching ? "Fetching website details..." : "Fetch website details"}</span>
+        </button>
+
+        <small className="rr-field-help">
+          Available title, description, logo and social image are filled
+          automatically. Edit any field before publishing.
+        </small>
+
+        <label className="rr-label">
+          Product name
+          <input
+            name="name"
+            minLength={2}
+            maxLength={48}
+            required
+            defaultValue={initial?.name}
+            placeholder="Your product name"
+          />
+        </label>
+
+        <label className="rr-label">
+          Tagline
+          <input
+            name="tagline"
+            minLength={5}
+            maxLength={110}
+            required
+            defaultValue={initial?.tagline}
+            placeholder="One clear sentence describing what it does"
+          />
+        </label>
+
+        <label className="rr-label">
+          Description
+          <textarea
+            name="description"
+            required
+            minLength={10}
+            maxLength={1600}
+            defaultValue={initial?.description}
+            placeholder="How does it work and who is it built for?"
+          />
+        </label>
+
+        <div className="rr-two-col">
+          <label className="rr-label">
+            Category
+            <select name="category" defaultValue={startCat}>
+              {categories.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </select>
+          </label>
+          <label className="rr-label">
+            Pricing
+            <select name="pricing" defaultValue={initial?.pricing || prices[0]}>
+              {prices.map((p) => (
+                <option key={p}>{p}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        {["Logo", "Social preview image"].map((label, i) => {
+          const ready = i ? Boolean(shot) : Boolean(logo);
+          return (
+            <label key={label} className="rr-label">
+              <span className="rr-label-row">
+                {label}
+                {ready && (
+                  <span className="rr-inline-ok">
+                    <Check size={13} aria-hidden="true" /> Ready
+                  </span>
+                )}
+              </span>
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={async (e) => {
+                  try {
+                    const f = e.target.files?.[0];
+                    if (f) {
+                      const dataUrl = await imageToJpeg(f, i ? 1200 : 200);
+                      (i ? setShot : setLogo)(dataUrl);
+                      setError("");
+                    }
+                  } catch (err: any) {
+                    setError(err.message);
+                  }
+                }}
+              />
+            </label>
+          );
+        })}
+
+        <label className="rr-check">
+          <input type="checkbox" required />
+          <span>I built this product or have permission to list it.</span>
+        </label>
+
+        {error && <p className="rr-alert rr-alert-error">{error}</p>}
+
+        <button type="submit" className="rr-btn rr-btn-accent rr-btn-wide">
+          <span>Preview listing</span>
+          <ArrowRight size={15} aria-hidden="true" />
+        </button>
+      </form>
+
+      {preview && (
+        <div className="rr-preview-step">
+          <div className="rr-preview-head">
+            <Logo p={preview} size="md" />
+            <div>
+              <h3>{preview.name}</h3>
+              <span className="rr-chip">{preview.category}</span>
+            </div>
+          </div>
+          <p className="rr-preview-tagline">{preview.tagline}</p>
+          <img className="rr-detail-shot" src={preview.shot} alt="Social preview" />
+          <p>{preview.description}</p>
+          <small className="rr-field-help">
+            {preview.url} · {preview.pricing} · {preview.category}
+          </small>
+          <p className="rr-alert rr-alert-note">
+            Publishing puts your product live immediately and generates unique
+            referral links for X, LinkedIn, Reddit, WhatsApp and direct sharing.
+          </p>
+          <div className="rr-btn-row">
+            <button
+              type="button"
+              className="rr-btn rr-btn-ghost"
+              onClick={() => setPreview(null)}
+            >
+              Edit
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              className="rr-btn rr-btn-outline"
+              onClick={() => save({ ...preview, submit: false })}
+            >
+              Save draft
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              className="rr-btn rr-btn-accent"
+              onClick={() => save({ ...preview, submit: true })}
+            >
+              Publish Product
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

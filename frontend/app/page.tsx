@@ -1,0 +1,877 @@
+"use client";
+import { FormEvent, useEffect, useRef, useState } from "react";
+import {
+  Check,
+  X,
+} from "lucide-react";
+import { Header } from "./components/Header";
+import { LeaderboardView } from "./components/LeaderboardView";
+import { DashboardView } from "./components/DashboardView";
+import { EditorModal } from "./components/EditorModal";
+import { Logo } from "./components/Logo";
+import {
+  AnalyticsModal,
+  CustomizeModal,
+  ProductDetailModal,
+  RulesList,
+  ShareModal,
+  SignInModal,
+} from "./components/Modals";
+import {
+  api,
+  createSupabaseClient,
+  formatDate,
+  formatNumber,
+  socialPreview,
+  type AnalyticsData,
+  type CardStyle,
+  type Full,
+  type Product,
+  type RankTab,
+  type Session,
+} from "./types";
+
+export default function App() {
+  const [session, setSession] = useState<Session | null>(null);
+  const [page, setPage] = useState("Discover");
+  const [rankTab, setRankTab] = useState<RankTab>("weekly");
+  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const [modal, setModal] = useState("");
+  const [selected, setSelected] = useState<Full>();
+  const [ownerShare, setOwnerShare] = useState<Full>();
+  const [publicShare, setPublicShare] = useState<Product>();
+  const [analyticsData, setAnalyticsData] = useState<AnalyticsData>();
+  const [customizing, setCustomizing] = useState<Full>();
+  const [editing, setEditing] = useState<Full>();
+  const [prefill, setPrefill] = useState<{ url: string; category: string }>({
+    url: "",
+    category: "AI tools",
+  });
+  const [refCtx, setRefCtx] = useState<{ code: string; src: string }>({
+    code: "",
+    src: "",
+  });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [notice, setNotice] = useState("");
+  const [mail, setMail] = useState("");
+  const [nextTarget, setNextTarget] = useState("");
+  const [codeMode, setCodeMode] = useState(false);
+  const [copied, setCopied] = useState("");
+
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const urlInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const current =
+      document.documentElement.getAttribute("data-theme") === "dark"
+        ? "dark"
+        : "light";
+    setTheme(current);
+  }, []);
+
+  function toggleTheme() {
+    const next = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    document.documentElement.setAttribute("data-theme", next);
+    try {
+      localStorage.setItem("rr-theme", next);
+    } catch {}
+  }
+
+  async function run(fn: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true);
+    setErr("");
+    try {
+      await fn();
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function refresh() {
+    const data = await api("state");
+    setSession(data);
+    return data as Session;
+  }
+
+  function closeModal() {
+    setModal("");
+    setSelected(undefined);
+    setOwnerShare(undefined);
+    setPublicShare(undefined);
+    setAnalyticsData(undefined);
+    setCustomizing(undefined);
+    setEditing(undefined);
+    setErr("");
+    setNotice("");
+    setCodeMode(false);
+    setNextTarget("");
+    if (location.pathname.startsWith("/p/")) {
+      history.replaceState(null, "", "/");
+    }
+  }
+
+  function openLogin(target: string) {
+    setNextTarget(target);
+    setModal("Sign in");
+    setCodeMode(false);
+    setNotice("");
+    setErr("");
+  }
+
+  function openEditor(item?: Full, url = "", category = "AI tools") {
+    setPrefill({ url, category });
+    if (!session?.user) {
+      openLogin("List");
+      return;
+    }
+    setEditing(item);
+    setModal("List");
+    setErr("");
+  }
+
+  async function openProductById(id: string, ref = "", src = "") {
+    setRefCtx({ code: ref, src });
+    const p = await api("product/" + id);
+    setSelected(p);
+    const qs = new URLSearchParams();
+    if (ref) qs.set("ref", ref);
+    if (src) qs.set("src", src);
+    history.replaceState(
+      null,
+      "",
+      "/p/" + id + (qs.toString() ? "?" + qs.toString() : ""),
+    );
+    setModal("Product");
+    const docRef = document.referrer || "";
+    const confirm = () => {
+      if (document.visibilityState === "visible") {
+        document.removeEventListener("visibilitychange", confirm);
+        if (location.pathname === "/p/" + id) {
+          api("visit/" + id, { code: ref, src, referrer: docRef })
+            .then(() => refresh())
+            .catch(() => {});
+        }
+      }
+    };
+    document.addEventListener("visibilitychange", confirm);
+    confirm();
+  }
+
+  function handleOpenProduct(p: Product) {
+    run(() => openProductById(p.id));
+  }
+
+  function handleShareProduct(p: Product) {
+    const owned = session?.mine.find(
+      (item) => item.id === p.id && item.status === "published",
+    );
+    if (owned) {
+      setOwnerShare(owned);
+      setPublicShare(undefined);
+    } else {
+      setOwnerShare(undefined);
+      setPublicShare(p);
+    }
+    setModal("Share");
+  }
+
+  async function copyLink(code: string, url: string) {
+    await run(async () => {
+      await navigator.clipboard.writeText(url);
+      setCopied(code);
+      setTimeout(() => setCopied(""), 2400);
+    });
+  }
+
+  useEffect(() => {
+    run(async () => {
+      let data = await refresh();
+      if (data.supabase && !data.user) {
+        const client = await createSupabaseClient(data);
+        const sess = (await client.auth.getSession()).data.session;
+        if (sess) {
+          const profile = JSON.parse(localStorage.getItem("rr-profile") || "{}");
+          await api("login", { access: sess.access_token, ...profile });
+          localStorage.removeItem("rr-profile");
+          data = await refresh();
+          history.replaceState(null, "", "/");
+          setPage("Discover");
+        }
+      }
+      if (location.pathname.startsWith("/p/")) {
+        const params = new URLSearchParams(location.search);
+        await openProductById(
+          location.pathname.split("/")[2],
+          params.get("ref") || "",
+          params.get("src") || "",
+        );
+      }
+    });
+
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        api("state")
+          .then((data) => setSession(data))
+          .catch(() => {});
+      }
+    }, 30000);
+    return () => clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
+    if (modal) {
+      dialogRef.current?.showModal();
+      dialogRef.current?.scrollTo(0, 0);
+    } else {
+      dialogRef.current?.close();
+    }
+  }, [modal]);
+
+  function navigate(target: string) {
+    if (target === "Dashboard" && !session?.user) {
+      openLogin(target);
+      return;
+    }
+    setPage(target);
+    setErr("");
+    run(async () => {
+      await refresh();
+    });
+    window.scrollTo(0, 0);
+  }
+
+  async function handleSignIn(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const fields = Object.fromEntries(new FormData(e.currentTarget));
+    await run(async () => {
+      if (!session) return;
+      if (session.supabase) {
+        localStorage.setItem(
+          "rr-profile",
+          JSON.stringify({ name: fields.name, role: fields.role }),
+        );
+        const c = await createSupabaseClient(session);
+        const { error: problem } = await c.auth.signInWithOtp({
+          email: mail,
+          options: { emailRedirectTo: location.origin },
+        });
+        if (problem) throw problem;
+        setNotice("Check your email for a sign-in link.");
+        return;
+      }
+      if (!codeMode) {
+        await api("code", { email: mail });
+        setCodeMode(true);
+        setNotice(
+          "Local mode: enter the 6-digit code printed in your server terminal.",
+        );
+        return;
+      }
+      await api("login", { ...fields, email: mail });
+      await refresh();
+      const target = nextTarget;
+      if (target === "Product" && selected) {
+        setModal("Product");
+        setNotice("");
+        setCodeMode(false);
+        setNextTarget("");
+        return;
+      }
+      if (target === "List") {
+        setErr("");
+        setNotice("");
+        setCodeMode(false);
+        setNextTarget("");
+        setEditing(undefined);
+        setModal("List");
+        return;
+      }
+      closeModal();
+      setPage(target || "Discover");
+    });
+  }
+
+  const user = session?.user;
+  const stats = session?.stats;
+  const plan = session?.plan;
+  const isPremium = Boolean(plan?.is_premium);
+  const analyticsActive = Boolean(stats?.analytics_active || (stats && stats.until * 1000 > Date.now()));
+
+  const alerts = (
+    <>
+      {err && (
+        <p role="alert" className="rr-alert rr-alert-error">
+          {err}
+        </p>
+      )}
+      {notice && (
+        <p role="status" className="rr-alert rr-alert-note">
+          {notice}
+        </p>
+      )}
+    </>
+  );
+
+  const comparisonRows: [string, string, string][] = [
+    ["Product listing", "Yes (up to 2 active)", "Unlimited"],
+    ["Referral tracking", "Yes", "Yes"],
+    ["Earn and redeem points", "Yes", "Yes"],
+    ["Weekly leaderboard", "Yes", "Yes"],
+    ["Website watermark", "Visible", "Removed"],
+    ["Custom domain", "No", "Yes"],
+    ["Custom social preview", "Limited", "Full"],
+    ["Advanced analytics", "Via 50 points (2 days)", "Included"],
+  ];
+
+  return (
+    <div className="rr-app">
+      <Header
+        session={session}
+        page={page}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        onNavigate={navigate}
+        onSignIn={() => openLogin("")}
+        onSignOut={() =>
+          run(async () => {
+            if (session?.supabase) {
+              await (await createSupabaseClient(session)).auth.signOut();
+            }
+            await api("logout", {});
+            await refresh();
+            setPage("Discover");
+          })
+        }
+        onListClick={() => openEditor()}
+      />
+
+      <main className="rr-shell rr-main">
+        {!modal && alerts}
+
+        {page === "Discover" && (
+          <LeaderboardView
+            session={session}
+            loading={busy}
+            tab={rankTab}
+            onTabChange={setRankTab}
+            onQuickList={(url, category) => openEditor(undefined, url, category)}
+            onOpenProduct={handleOpenProduct}
+            onShareProduct={handleShareProduct}
+            urlInputRef={urlInputRef}
+          />
+        )}
+
+        {page === "Dashboard" && user && session && (
+          <DashboardView
+            session={session}
+            copied={copied}
+            busy={busy}
+            onCopy={copyLink}
+            onAdd={(item) => openEditor(item)}
+            onShare={(item) => {
+              setOwnerShare(item);
+              setPublicShare(undefined);
+              setModal("Share");
+            }}
+            onOpenAnalytics={(item) =>
+              run(async () => {
+                const data = await api("analytics/" + item.id);
+                setAnalyticsData(data);
+                setModal("Analytics");
+              })
+            }
+            onUnlockCustomize={(item) =>
+              run(async () => {
+                await api("rewards/customize/" + item.id, {});
+                const fresh = await refresh();
+                const updated = fresh.mine.find((m) => m.id === item.id);
+                if (updated) {
+                  setCustomizing(updated);
+                  setModal("Customize");
+                }
+              })
+            }
+            onOpenCustomize={(item) => {
+              setCustomizing(item);
+              setModal("Customize");
+            }}
+            onUnlockFeatured={(item) =>
+              run(async () => {
+                await api("rewards/featured/" + item.id, {});
+                await refresh();
+                setNotice(`${item.name} is now featured for 48 hours.`);
+              })
+            }
+            onSaveDomain={(pid, domain) =>
+              run(async () => {
+                await api("premium/domain/" + pid, { domain });
+                await refresh();
+                setNotice("Custom domain saved. Add the TXT record shown to verify DNS.");
+              })
+            }
+            onSavePreview={(pid, bg, accent, showWm) =>
+              run(async () => {
+                await api("premium/preview/" + pid, {
+                  bg,
+                  accent,
+                  show_watermark: showWm,
+                });
+                await refresh();
+                setNotice("Social preview settings updated.");
+              })
+            }
+            onNavigate={navigate}
+          />
+        )}
+
+        {page === "Rewards" && (
+          <div className="rr-secondary-page">
+            <div className="rr-page-heading">
+              <div>
+                <span className="rr-eyebrow">Rewards &amp; Plans</span>
+                <h1>
+                  {user
+                    ? `${formatNumber(stats?.balance || 0)} points available`
+                    : "Use points or upgrade"}
+                </h1>
+                <p>
+                  Spending points unlocks growth tools without reducing your
+                  referral leaderboard rank.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="rr-btn rr-btn-outline"
+                onClick={() => navigate("Discover")}
+              >
+                Back to leaderboard
+              </button>
+            </div>
+
+            <div className="rr-reward-grid">
+              <section className="rr-panel rr-reward-card">
+                <div className="rr-reward-top">
+                  <span className="rr-reward-duration">48 hours</span>
+                  <span className="rr-chip">50 pts</span>
+                </div>
+                <h3>Advanced analytics</h3>
+                <p>
+                  Link clicks, unique visitors, conversion rate, traffic sources,
+                  organic discovery, peak hours, and daily ranking history.
+                </p>
+                {analyticsActive ? (
+                  <strong className="rr-active-tag">
+                    {isPremium
+                      ? "Included with Paid Premium"
+                      : `Active until ${formatDate(stats?.until || 0)}`}
+                  </strong>
+                ) : (
+                  <button
+                    type="button"
+                    className="rr-btn rr-btn-accent rr-btn-sm"
+                    disabled={busy || (Boolean(user) && Number(stats?.balance) < 50)}
+                    onClick={() =>
+                      user
+                        ? run(async () => {
+                            await api("analytics", {});
+                            await refresh();
+                            setNotice("Advanced analytics unlocked for 48 hours.");
+                          })
+                        : openLogin("Rewards")
+                    }
+                  >
+                    {user ? "Unlock for 50 points" : "Sign in to redeem"}
+                  </button>
+                )}
+              </section>
+
+              <section className="rr-panel rr-reward-card">
+                <div className="rr-reward-top">
+                  <span className="rr-reward-duration">3 days</span>
+                  <span className="rr-chip">100 pts</span>
+                </div>
+                <h3>Card customization</h3>
+                <p>
+                  Custom background colors, highlighted border, cover banner,
+                  demo video/GIF, custom CTA button, offer badge, and extra
+                  screenshots.
+                </p>
+                <button
+                  type="button"
+                  className="rr-btn rr-btn-outline rr-btn-sm"
+                  onClick={() => (user ? navigate("Dashboard") : openLogin("Dashboard"))}
+                >
+                  {user ? "Choose a product in Dashboard" : "Sign in to customize"}
+                </button>
+              </section>
+
+              <section className="rr-panel rr-reward-card">
+                <div className="rr-reward-top">
+                  <span className="rr-reward-duration">2 days</span>
+                  <span className="rr-chip">250 pts</span>
+                </div>
+                <h3>Featured placement</h3>
+                <p>
+                  Spotlights your product in a dedicated Featured section above
+                  the board without altering referral-only ranks.
+                </p>
+                <button
+                  type="button"
+                  className="rr-btn rr-btn-outline rr-btn-sm"
+                  onClick={() => (user ? navigate("Dashboard") : openLogin("Dashboard"))}
+                >
+                  {user ? "Choose a product in Dashboard" : "Sign in to feature"}
+                </button>
+              </section>
+            </div>
+
+            <section className="rr-panel">
+              <div className="rr-panel-head">
+                <div className="rr-panel-head-info">
+                  <h3>Free vs Paid Premium</h3>
+                  <span className="rr-muted-line">
+                    Watermark removal and custom domains are exclusive to Paid
+                    Premium subscribers.
+                  </span>
+                </div>
+                <span className={`rr-chip ${isPremium ? "rr-chip-premium" : ""}`}>
+                  {isPremium ? "Your plan: Premium" : "Your plan: Free"}
+                </span>
+              </div>
+              <div className="rr-table-wrap">
+                <table className="rr-compare-table">
+                  <thead>
+                    <tr>
+                      <th>Feature</th>
+                      <th>Free</th>
+                      <th>Paid Premium</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {comparisonRows.map(([feat, freeVal, premVal]) => (
+                      <tr key={feat}>
+                        <td>{feat}</td>
+                        <td>{freeVal}</td>
+                        <td>
+                          <span className="rr-prem-cell">
+                            <Check size={13} aria-hidden="true" />
+                            <span>{premVal}</span>
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {!plan?.payment_configured && (
+                <p className="rr-alert rr-alert-note rr-mt">
+                  Billing gateway is not connected yet in this environment.
+                  Admins can grant or test Paid Premium directly from the
+                  Admin tab.
+                </p>
+              )}
+            </section>
+
+            <section className="rr-panel">
+              <h3>How to earn referral points</h3>
+              <RulesList />
+            </section>
+          </div>
+        )}
+
+        {page === "Reports" && user?.admin && session ? (
+          <div className="rr-secondary-page">
+            <div className="rr-page-heading">
+              <div>
+                <span className="rr-eyebrow">Admin</span>
+                <h1>Admin controls</h1>
+                <p>
+                  Manage reported products and Paid Premium account status while
+                  billing keys are not connected.
+                </p>
+              </div>
+            </div>
+
+            <section className="rr-panel">
+              <h3>Manage Paid Premium status</h3>
+              <form
+                className="rr-admin-plan-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const fd = new FormData(e.currentTarget);
+                  run(async () => {
+                    await api("admin/plan", {
+                      email: String(fd.get("email") || ""),
+                      plan: String(fd.get("plan") || "premium"),
+                      days: Number(fd.get("days") || 30),
+                    });
+                    await refresh();
+                    setNotice("Subscription plan updated.");
+                  });
+                }}
+              >
+                <input
+                  name="email"
+                  type="email"
+                  required
+                  placeholder="user@example.com"
+                />
+                <select name="plan" defaultValue="premium">
+                  <option value="premium">Premium</option>
+                  <option value="free">Free</option>
+                </select>
+                <input
+                  name="days"
+                  type="number"
+                  min={1}
+                  max={365}
+                  defaultValue={30}
+                />
+                <button type="submit" className="rr-btn rr-btn-accent rr-btn-sm" disabled={busy}>
+                  Update plan
+                </button>
+              </form>
+            </section>
+
+            <h3 className="rr-mt">Reported products</h3>
+            {!session.queue.length && (
+              <section className="rr-panel rr-mt-sm">
+                <p>No open product reports.</p>
+              </section>
+            )}
+            {session.queue.map((p) => (
+              <form
+                className="rr-panel"
+                key={p.id}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const reason = new FormData(e.currentTarget).get("reason");
+                  const action =
+                    (e.nativeEvent as SubmitEvent).submitter?.id ===
+                    "hide-" + p.id
+                      ? "hide"
+                      : "dismiss";
+                  run(async () => {
+                    await api("moderate/" + p.id, { reason, action });
+                    await refresh();
+                  });
+                }}
+              >
+                <div className="rr-panel-head">
+                  <Logo p={p} size="md" />
+                  <div className="rr-panel-head-info">
+                    <h3>{p.name}</h3>
+                    <span className="rr-muted-line">
+                      {p.tagline} · {p.pricing} · {p.category}
+                    </span>
+                  </div>
+                </div>
+                <p>{p.description}</p>
+                <p className="rr-alert rr-alert-error">
+                  {p.report_count} report(s): {p.report_reason}
+                </p>
+                <a
+                  className="rr-ext-link"
+                  target="_blank"
+                  rel="noreferrer"
+                  href={p.url}
+                >
+                  {p.url}
+                </a>
+                <img className="rr-detail-shot" src={p.shot} alt="Product screenshot" />
+                <label className="rr-label">
+                  Moderation reason
+                  <input name="reason" maxLength={400} required />
+                </label>
+                <div className="rr-btn-row">
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    id={"dismiss-" + p.id}
+                    className="rr-btn rr-btn-accent rr-btn-sm"
+                  >
+                    Dismiss reports
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    id={"hide-" + p.id}
+                    className="rr-btn rr-btn-outline rr-btn-sm"
+                  >
+                    Hide product
+                  </button>
+                </div>
+              </form>
+            ))}
+          </div>
+        ) : null}
+      </main>
+
+      <footer className="rr-footer">
+        <div className="rr-shell rr-footer-inner">
+          <div className="rr-footer-brand">
+            <strong>RankRush</strong>
+            <span>Independent product discovery ranked by genuine referrals.</span>
+          </div>
+          <div className="rr-footer-meta">
+            <span>Weekly reset: Monday 00:00 IST</span>
+            <button
+              type="button"
+              className="rr-text-link"
+              onClick={() => setModal("How it works")}
+            >
+              Scoring rules
+            </button>
+          </div>
+        </div>
+      </footer>
+
+      <dialog
+        ref={dialogRef}
+        className="rr-dialog"
+        onCancel={closeModal}
+        onClick={(e) => {
+          if (e.target === dialogRef.current) closeModal();
+        }}
+      >
+        <div className="rr-dialog-inner">
+          <button
+            type="button"
+            aria-label="Close"
+            className="rr-dialog-close"
+            onClick={closeModal}
+          >
+            <X size={18} />
+          </button>
+
+          {modal === "Sign in" && (
+            <SignInModal
+              session={session}
+              email={mail}
+              onEmailChange={setMail}
+              codeMode={codeMode}
+              onResetCode={() => {
+                setCodeMode(false);
+                setNotice("");
+              }}
+              busy={busy}
+              onSubmit={handleSignIn}
+              onGoogleOAuth={() =>
+                session &&
+                run(async () => {
+                  const c = await createSupabaseClient(session);
+                  const { error: problem } = await c.auth.signInWithOAuth({
+                    provider: "google",
+                    options: { redirectTo: location.origin },
+                  });
+                  if (problem) throw problem;
+                })
+              }
+            />
+          )}
+
+          {modal === "List" && (
+            <EditorModal
+              initial={editing}
+              prefillUrl={prefill.url}
+              prefillCategory={prefill.category}
+              busy={busy}
+              save={(p) =>
+                run(async () => {
+                  await api("products", {
+                    ...p,
+                    preview: await socialPreview(p),
+                  });
+                  await refresh();
+                  closeModal();
+                  setPage("Discover");
+                })
+              }
+            />
+          )}
+
+          {modal === "How it works" && (
+            <>
+              <h2>How RankRush works</h2>
+              <p className="rr-modal-lead">
+                RankRush replaces paid bidding with verified referral
+                engagement. Free accounts can publish up to 2 products; Paid
+                Premium removes watermarks and unlocks custom domains.
+              </p>
+              <RulesList />
+              <p className="rr-alert rr-alert-note rr-mt">
+                Self-referrals, duplicate visits, bots and repeated-share clicks
+                are filtered automatically. Rankings track All-time, Weekly
+                (Monday 00:00 IST) and Today (00:00 IST).
+              </p>
+            </>
+          )}
+
+          {modal === "Share" && (
+            <ShareModal
+              ownerProduct={ownerShare}
+              publicProduct={publicShare}
+              copied={copied}
+              onCopy={copyLink}
+            />
+          )}
+
+          {modal === "Analytics" && analyticsData && (
+            <AnalyticsModal data={analyticsData} />
+          )}
+
+          {modal === "Customize" && customizing && (
+            <CustomizeModal
+              product={customizing}
+              busy={busy}
+              onSave={(style: CardStyle) =>
+                run(async () => {
+                  await api("card-style/" + customizing.id, style);
+                  await refresh();
+                  closeModal();
+                })
+              }
+            />
+          )}
+
+          {modal === "Product" && selected && (
+            <ProductDetailModal
+              product={selected}
+              user={user || null}
+              busy={busy}
+              onOutbound={() => {
+                api("out/" + selected.id, {
+                  code: refCtx.code,
+                  src: refCtx.src,
+                  referrer: document.referrer || "",
+                }).catch(() => {});
+              }}
+              onShare={() => handleShareProduct(selected)}
+              onLoginToReview={() => openLogin("Product")}
+              onReview={(rating, body) =>
+                run(async () => {
+                  await api("review/" + selected.id, { rating, body });
+                  setSelected(await api("product/" + selected.id));
+                  await refresh();
+                })
+              }
+              onReport={(reason) =>
+                run(async () => {
+                  await api("report/" + selected.id, { reason });
+                  setNotice("Report submitted for moderation review.");
+                })
+              }
+            />
+          )}
+
+          {alerts}
+        </div>
+      </dialog>
+    </div>
+  );
+}
