@@ -1430,6 +1430,9 @@ def product_page(pid: str, req: Request):
         f'<meta property="og:description" content="{desc}"/>'
         f'<meta property="og:image" content="{ORIGIN}/preview/{pid}.jpg"/>'
         '<meta name="twitter:card" content="summary_large_image"/>'
+        f'<meta name="twitter:title" content="{title} • RankRush"/>'
+        f'<meta name="twitter:description" content="{desc}"/>'
+        f'<meta name="twitter:image" content="{ORIGIN}/preview/{pid}.jpg"/>'
     )
     resp = HTMLResponse(
         (OUT / "index.html")
