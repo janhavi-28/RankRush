@@ -27,7 +27,7 @@ import {
 
 export function RulesList() {
   const rows = [
-    ["Verified share (first qualifying visit per channel/day)", "+1"],
+    ["Share bonus (once per platform/day when your first visitor clicks through)", "+1"],
     ["Unique qualifying visitor (per product each week)", "+2"],
     ["Referred signup", "+5"],
     ["Referred account's first product listing", "+10"],
@@ -236,8 +236,8 @@ export function ShareModal({
           ))}
         </div>
         <small className="rr-field-help">
-          Points are earned when new real visitors arrive (+2 unique visitor, +1
-          first qualifying share per platform each day).
+          Points are earned when real visitors click through (+2 unique visitor,
+          plus a +1 share bonus once per platform each day on the first visit).
         </small>
       </>
     );
