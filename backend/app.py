@@ -340,7 +340,7 @@ async def local_boundary(req: Request, call_next):
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["X-Frame-Options"] = "DENY"
     resp.headers["Referrer-Policy"] = "no-referrer"
-    if not req.url.path.startswith("/_next/"):
+    if not req.url.path.startswith(("/_next/", "/preview/")):
         resp.headers["Cache-Control"] = "no-store"
     return resp
 
@@ -1425,14 +1425,21 @@ def product_page(pid: str, req: Request):
         p = live(db, pid)
     title = html.escape(p["name"])
     desc = html.escape(p["tagline"])
+    img_url = f"{ORIGIN}/preview/{pid}.jpg"
+    page_url = f"{ORIGIN}/p/{pid}"
     tags = (
+        f'<meta property="og:type" content="website"/>'
+        f'<meta property="og:url" content="{page_url}"/>'
         f'<meta property="og:title" content="{title} • RankRush"/>'
         f'<meta property="og:description" content="{desc}"/>'
-        f'<meta property="og:image" content="{ORIGIN}/preview/{pid}.jpg"/>'
+        f'<meta property="og:image" content="{img_url}"/>'
+        f'<meta property="og:image:type" content="image/jpeg"/>'
+        f'<meta property="og:image:width" content="1200"/>'
+        f'<meta property="og:image:height" content="630"/>'
         '<meta name="twitter:card" content="summary_large_image"/>'
         f'<meta name="twitter:title" content="{title} • RankRush"/>'
         f'<meta name="twitter:description" content="{desc}"/>'
-        f'<meta name="twitter:image" content="{ORIGIN}/preview/{pid}.jpg"/>'
+        f'<meta name="twitter:image" content="{img_url}"/>'
     )
     resp = HTMLResponse(
         (OUT / "index.html")
@@ -1481,10 +1488,18 @@ def branded(pid: str):
                 draw.text((54, 540), "RankRush", fill=accent_hex, font=font_md)
             out = BytesIO()
             canvas.save(out, "JPEG", quality=84, optimize=True)
-            return Response(out.getvalue(), media_type="image/jpeg")
+            return Response(
+                out.getvalue(),
+                media_type="image/jpeg",
+                headers={"Cache-Control": "public, max-age=3600"},
+            )
         except Exception:
             pass
-    return Response(base64.b64decode(p["preview"].split(",")[1]), media_type="image/jpeg")
+    return Response(
+        base64.b64decode(p["preview"].split(",")[1]),
+        media_type="image/jpeg",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
 
 
 if OUT.is_dir():
