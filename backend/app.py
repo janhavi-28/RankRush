@@ -516,8 +516,8 @@ def login(data: Login, req: Request, resp: Response):
             now(),
             digest(req.cookies.get("sid", "")),
         )
-        db.query("INSERT INTO sessions VALUES(?,?,?)", digest(sid), uid, now() + 86400)
-        cookie(resp, "sid", sid, 86400)
+        db.query("INSERT INTO sessions VALUES(?,?,?)", digest(sid), uid, now() + 604800)
+        cookie(resp, "sid", sid, 604800)
     return {"ok": True}
 
 

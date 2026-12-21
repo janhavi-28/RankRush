@@ -193,14 +193,29 @@ export default function App() {
       let data = await refresh();
       if (data.supabase && !data.user) {
         const client = await createSupabaseClient(data);
-        const sess = (await client.auth.getSession()).data.session;
-        if (sess) {
+        const exchange = async (accessToken: string) => {
           const profile = JSON.parse(localStorage.getItem("rr-profile") || "{}");
-          await api("login", { access: sess.access_token, ...profile });
-          localStorage.removeItem("rr-profile");
-          data = await refresh();
-          history.replaceState(null, "", "/");
-          setPage("Discover");
+          try {
+            await api("login", { access: accessToken, ...profile });
+            localStorage.removeItem("rr-profile");
+            data = await refresh();
+            if (location.hash.includes("access_token") || location.search.includes("code=")) {
+              history.replaceState(null, "", "/");
+            }
+          } catch {
+            await client.auth.signOut().catch(() => {});
+          }
+        };
+        const sess = (await client.auth.getSession()).data.session;
+        if (sess?.access_token) {
+          await exchange(sess.access_token);
+        } else {
+          const { data: sub } = client.auth.onAuthStateChange(async (event, nextSess) => {
+            if ((event === "SIGNED_IN" || event === "INITIAL_SESSION") && nextSess?.access_token) {
+              sub.subscription.unsubscribe();
+              await exchange(nextSess.access_token);
+            }
+          });
         }
       }
       if (location.pathname.startsWith("/p/")) {
