@@ -96,9 +96,16 @@ export default function App() {
   }
 
   async function refresh() {
-    const data = await api("state");
+    const data = (await api("state")) as Session;
     setSession(data);
-    return data as Session;
+    if (data.user && modal === "Sign in") {
+      setModal("");
+      setErr("");
+      setNotice("");
+      setCodeMode(false);
+      setNextTarget("");
+    }
+    return data;
   }
 
   function closeModal() {
@@ -119,6 +126,10 @@ export default function App() {
   }
 
   function openLogin(target: string) {
+    if (session?.user) {
+      if (target) setPage(target);
+      return;
+    }
     setNextTarget(target);
     setModal("Sign in");
     setCodeMode(false);
@@ -208,7 +219,7 @@ export default function App() {
         setErr(authError.replace(/\+/g, " "));
         history.replaceState(null, "", "/");
       }
-      if (data.supabase && !data.user) {
+      if (data.supabase) {
         const client = await createSupabaseClient(data);
         const exchange = async (accessToken: string) => {
           const profile = JSON.parse(localStorage.getItem("rr-profile") || "{}");
@@ -216,6 +227,7 @@ export default function App() {
             await api("login", { access: accessToken, ...profile });
             localStorage.removeItem("rr-profile");
             data = await refresh();
+            setModal((curr) => (curr === "Sign in" ? "" : curr));
             if (location.hash.includes("access_token") || location.search.includes("code=")) {
               history.replaceState(null, "", "/");
             }
@@ -223,28 +235,35 @@ export default function App() {
             await client.auth.signOut().catch(() => {});
           }
         };
+
+        if (isRecovery) {
+          setModal("ResetPassword");
+          setNotice("Enter your new password below.");
+          setErr("");
+        }
+
+        const { data: sub } = client.auth.onAuthStateChange(async (event: string, nextSess: any) => {
+          if (event === "PASSWORD_RECOVERY") {
+            setModal("ResetPassword");
+            setNotice("Enter your new password below.");
+            setErr("");
+            return;
+          }
+          if (!data.user && !isRecovery && (event === "SIGNED_IN" || event === "INITIAL_SESSION") && nextSess?.access_token) {
+            sub.subscription.unsubscribe();
+            await exchange(nextSess.access_token);
+          }
+        });
+
         const sess = (await client.auth.getSession()).data.session;
         if (sess?.access_token) {
           if (isRecovery) {
             setModal("ResetPassword");
             setNotice("Enter your new password below.");
-          } else {
+            setErr("");
+          } else if (!data.user) {
             await exchange(sess.access_token);
           }
-        } else {
-          const { data: sub } = client.auth.onAuthStateChange(async (event, nextSess) => {
-            if (event === "PASSWORD_RECOVERY" || (isRecovery && nextSess?.access_token)) {
-              sub.subscription.unsubscribe();
-              setModal("ResetPassword");
-              setNotice("Enter your new password below.");
-              setErr("");
-              return;
-            }
-            if ((event === "SIGNED_IN" || event === "INITIAL_SESSION") && nextSess?.access_token) {
-              sub.subscription.unsubscribe();
-              await exchange(nextSess.access_token);
-            }
-          });
         }
       }
       if (location.pathname === "/today") {

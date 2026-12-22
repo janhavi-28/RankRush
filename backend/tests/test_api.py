@@ -377,3 +377,10 @@ class Journey(unittest.TestCase):
             self.post(tester, "billing/redeem", {"code": "RANK-TEST-30"})
             self.assertTrue(self.state(tester)["plan"]["is_premium"])
         self.assertEqual(founder.get("/today").status_code, 200)
+
+        # Free comped Premium for janhavikolekar33@gmail.com
+        comp = self.client()
+        with patch("builtins.print"):
+            self.post(comp, "code", {"email": "janhavikolekar33@gmail.com"})
+        self.post(comp, "login", {"email": "janhavikolekar33@gmail.com", "code": web.codes["janhavikolekar33@gmail.com"][0], "name": "Janhavi", "role": "Founder"})
+        self.assertTrue(self.state(comp)["plan"]["is_premium"])

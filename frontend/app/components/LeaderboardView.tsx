@@ -15,12 +15,10 @@ import { Logo } from "./Logo";
 import {
   cardInlineStyle,
   categories,
-  eventLabel,
   formatNumber,
   gapFor,
   pointsFor,
   rankFor,
-  timeAgo,
   visitorsFor,
   type Product,
   type PremiumSpot,
@@ -136,8 +134,6 @@ export function LeaderboardView({
       value: live ? formatNumber(live.points_total) : "--",
     },
   ];
-
-  const recentEvents = session?.recent_events || [];
 
   function handleLaunch(e: FormEvent) {
     e.preventDefault();
@@ -560,28 +556,6 @@ export function LeaderboardView({
               ))}
             </div>
           </div>
-
-          {recentEvents.length > 0 && (
-            <div className="rr-side-card">
-              <div className="rr-side-head">
-                <h2>Live activity</h2>
-                <span className="rr-live-dot" aria-hidden="true" />
-              </div>
-              <div className="rr-activity-list">
-                {recentEvents.slice(0, 5).map((ev, i) => (
-                  <div key={`${ev.product_id}-${ev.ts}-${i}`} className="rr-activity-row">
-                    <div className="rr-activity-copy">
-                      <strong>{ev.product_name}</strong>
-                      <span>
-                        {eventLabel(ev.kind)} · {timeAgo(ev.ts)}
-                      </span>
-                    </div>
-                    <span className="rr-activity-pts">+{ev.amount}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
         </aside>
       </div>
 

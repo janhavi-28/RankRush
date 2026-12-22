@@ -386,7 +386,14 @@ export function fallbackImage(label: string, size: number) {
   return canvas.toDataURL("image/jpeg", 0.8);
 }
 
+let cachedClient: { url: string; key: string; client: any } | null = null;
+
 export async function createSupabaseClient(s: Session) {
+  if (cachedClient && cachedClient.url === s.supabase && cachedClient.key === s.key) {
+    return cachedClient.client;
+  }
   const { createClient } = await import("@supabase/supabase-js");
-  return createClient(s.supabase, s.key);
+  const client = createClient(s.supabase, s.key);
+  cachedClient = { url: s.supabase, key: s.key, client };
+  return client;
 }

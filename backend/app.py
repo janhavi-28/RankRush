@@ -214,9 +214,23 @@ def record_geo(db, activity_id: str, req: Request):
         )
 
 
+def free_premium_emails():
+    raw = os.getenv("FREE_PREMIUM_EMAILS", "janhavikolekar33@gmail.com")
+    return {e.strip().lower() for e in raw.split(",") if e.strip()}
+
+
 def get_plan(db, uid: str):
     if not uid:
         return {"plan": "free", "expires": 0, "is_premium": False}
+    comp = free_premium_emails()
+    if comp:
+        person = db.one("SELECT email FROM people WHERE id=?", uid)
+        if person and (person["email"] or "").strip().lower() in comp:
+            return {
+                "plan": "premium",
+                "expires": now() + 10 * 365 * 86400,
+                "is_premium": True,
+            }
     row = db.one("SELECT plan,expires FROM subscriptions WHERE person=?", uid)
     active = bool(row and row["plan"] == "premium" and int(row["expires"]) > now())
     return {
@@ -616,6 +630,11 @@ def state(req: Request, resp: Response):
             r["person"]
             for r in db.all("SELECT person FROM subscriptions WHERE plan='premium' AND expires>?", ts_now)
         }
+        comp_emails = free_premium_emails()
+        if comp_emails:
+            for r in db.all("SELECT id,email FROM people"):
+                if (r["email"] or "").strip().lower() in comp_emails:
+                    premium_owners.add(r["id"])
         domain_map = {
             r["product"]: r
             for r in db.all("SELECT product,domain,verified FROM custom_domains")
