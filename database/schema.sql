@@ -85,3 +85,13 @@ CREATE TABLE IF NOT EXISTS preview_settings (
  product TEXT PRIMARY KEY REFERENCES listings(id), bg TEXT NOT NULL DEFAULT '#faf8f5',
  accent TEXT NOT NULL DEFAULT '#ea580c', show_watermark INTEGER NOT NULL DEFAULT 1, updated BIGINT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS preview_overrides (
+ product TEXT PRIMARY KEY REFERENCES listings(id), title TEXT NOT NULL DEFAULT '',
+ tagline TEXT NOT NULL DEFAULT '', updated BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS payments (
+ id TEXT PRIMARY KEY, person TEXT NOT NULL REFERENCES people(id),
+ order_id TEXT UNIQUE NOT NULL, payment_id TEXT NOT NULL DEFAULT '',
+ amount_cents INTEGER NOT NULL, currency TEXT NOT NULL,
+ status TEXT NOT NULL, created BIGINT NOT NULL
+);

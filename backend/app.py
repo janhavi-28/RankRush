@@ -1,6 +1,7 @@
 """RankRush pilot. Serve the static Next.js export and API from a single origin."""
 
 import hashlib
+import hmac
 import html
 import json
 import os
@@ -43,7 +44,6 @@ async def lifespan(_):
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None)
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=[urlparse(ORIGIN).hostname])
 
 
 def now():
@@ -235,8 +235,20 @@ def analytics_status(db, uid: str):
     return {"active": until > now(), "until": until, "via_premium": False}
 
 
+PREMIUM_PRICE_USD = int(os.getenv("PREMIUM_PRICE_USD", "29") or "29")
+PREMIUM_SPOT_LIMIT = 12
+
+
+def razorpay_creds():
+    return (
+        os.getenv("RAZORPAY_KEY_ID", "").strip(),
+        os.getenv("RAZORPAY_KEY_SECRET", "").strip(),
+    )
+
+
 def payment_configured():
-    return bool(os.getenv("STRIPE_SECRET_KEY") or os.getenv("RAZORPAY_KEY_ID"))
+    kid, ksec = razorpay_creds()
+    return bool(kid and ksec)
 
 
 def safe_https_url(val: str) -> str:
@@ -330,7 +342,22 @@ def require(value, detail, status=400):
 
 @app.middleware("http")
 async def local_boundary(req: Request, call_next):
-    if req.method not in ("GET", "HEAD") and (
+    host = (req.headers.get("host") or "").split(":")[0].lower()
+    primary_host = (urlparse(ORIGIN).hostname or "").lower()
+    if host != primary_host:
+        allowed = False
+        if req.method in ("GET", "HEAD") and host:
+            with transaction(False) as db:
+                allowed = bool(
+                    db.one(
+                        "SELECT 1 FROM custom_domains WHERE domain=? AND verified=1",
+                        host,
+                    )
+                )
+        if not allowed:
+            return Response("Invalid host header", status_code=400)
+    is_webhook = req.url.path == "/api/billing/razorpay/webhook"
+    if req.method not in ("GET", "HEAD") and not is_webhook and (
         req.headers.get("origin") != ORIGIN or req.headers.get("x-rankrush") != "1"
     ):
         return Response(status_code=403)
@@ -631,6 +658,19 @@ def state(req: Request, resp: Response):
         if rows:
             record_rank_snapshots(db, rows, day_str)
         featured_rows = [r for r in rows if r["is_featured"]]
+        premium_spots = [
+            {
+                "id": r["id"],
+                "name": r["name"],
+                "tagline": r["tagline"],
+                "logo": r["logo"],
+                "domain": r["custom_domain"] or r["domain"],
+                "category": r["category"],
+                "pricing": r["pricing"],
+            }
+            for r in rows
+            if r["owner_premium"]
+        ][:PREMIUM_SPOT_LIMIT]
         online_row = db.one("SELECT COUNT(*) AS n FROM heartbeats WHERE last_seen>=?", ts_now - 900)
         vis_today_row = db.one(
             "SELECT COUNT(DISTINCT device) AS n FROM activity WHERE ts>=? AND kind IN ('open','visit')",
@@ -664,7 +704,7 @@ def state(req: Request, resp: Response):
             ORDER BY g.ts DESC LIMIT 10"""
         )
         mine, queue, stats, earnings = [], [], {}, []
-        plan_info = {"plan": "free", "expires": 0, "is_premium": False, "free_limit": FREE_LISTING_LIMIT, "published_count": 0, "payment_configured": payment_configured()}
+        plan_info = {"plan": "free", "expires": 0, "is_premium": False, "free_limit": FREE_LISTING_LIMIT, "published_count": 0, "price_usd": PREMIUM_PRICE_USD, "payment_configured": payment_configured()}
         builder_totals = {"visitors": 0, "opens": 0, "clicks": 0, "products_count": 0}
         if u:
             uid = u["id"]
@@ -683,6 +723,7 @@ def state(req: Request, resp: Response):
                 **plan_raw,
                 "free_limit": FREE_LISTING_LIMIT,
                 "published_count": published_count,
+                "price_usd": PREMIUM_PRICE_USD,
                 "payment_configured": payment_configured(),
             }
             for item in mine:
@@ -719,7 +760,12 @@ def state(req: Request, resp: Response):
                 dom = db.one("SELECT domain,token,verified FROM custom_domains WHERE product=?", pid)
                 item["custom_domain_info"] = dom
                 ps = preview_map.get(pid)
-                item["preview_settings"] = dict(ps) if ps else {"bg": "#faf8f5", "accent": "#ea580c", "show_watermark": 1}
+                ov = db.one("SELECT title,tagline FROM preview_overrides WHERE product=?", pid)
+                item["preview_settings"] = {
+                    **(dict(ps) if ps else {"bg": "#faf8f5", "accent": "#ea580c", "show_watermark": 1}),
+                    "title": ov["title"] if ov else "",
+                    "tagline": ov["tagline"] if ov else "",
+                }
                 item["analytics_active"] = an_status["active"]
                 if an_status["active"]:
                     item["sources"] = db.all(
@@ -738,6 +784,9 @@ def state(req: Request, resp: Response):
             user=u,
             products=rows,
             featured=featured_rows,
+            premium_spots=premium_spots,
+            premium_spot_limit=PREMIUM_SPOT_LIMIT,
+            premium_spots_left=max(0, PREMIUM_SPOT_LIMIT - len(premium_spots)),
             mine=mine,
             queue=queue,
             stats=stats,
@@ -1368,6 +1417,167 @@ class PreviewPayload(Data):
     bg: str = Field(default="#faf8f5", max_length=16)
     accent: str = Field(default="#ea580c", max_length=16)
     show_watermark: bool = False
+    title: str = Field(default="", max_length=48)
+    tagline: str = Field(default="", max_length=110)
+
+
+@app.post("/api/premium/domain/{pid}/verify")
+def verify_custom_domain(pid: str, req: Request):
+    with transaction() as db:
+        uid = user(db, req)["id"]
+        require(
+            get_plan(db, uid)["is_premium"],
+            "Custom domains are exclusive to Paid Premium subscribers.",
+            403,
+        )
+        rec = db.one("SELECT id FROM listings WHERE id=? AND owner=? AND status='published'", pid, uid)
+        require(rec, "Product not found.", 404)
+        dom = db.one("SELECT domain,token,verified FROM custom_domains WHERE product=?", pid)
+        require(dom, "Save a custom domain first.", 400)
+        if dom["verified"]:
+            return {"domain": dom["domain"], "verified": True}
+        token_val = dom["token"]
+        found_tokens = []
+        for lookup_host in (dom["domain"], f"_rankrush.{dom['domain']}"):
+            try:
+                res = httpx.get(
+                    "https://cloudflare-dns.com/dns-query",
+                    params={"name": lookup_host, "type": "TXT"},
+                    headers={"Accept": "application/dns-json"},
+                    timeout=6,
+                )
+                if res.status_code == 200:
+                    for ans in res.json().get("Answer") or []:
+                        found_tokens.append(str(ans.get("data", "")).strip('"'))
+            except httpx.HTTPError:
+                pass
+        if any(token_val in txt for txt in found_tokens):
+            db.query(
+                "UPDATE custom_domains SET verified=1,updated=? WHERE product=?",
+                now(),
+                pid,
+            )
+            return {"domain": dom["domain"], "verified": True}
+        return {
+            "domain": dom["domain"],
+            "verified": False,
+            "detail": f"TXT record {token_val} not found yet for {dom['domain']}. DNS changes can take a few minutes to propagate.",
+        }
+
+
+def activate_premium_for_user(db, uid: str, days: int = 30):
+    ts = now()
+    existing = db.one("SELECT plan,expires FROM subscriptions WHERE person=?", uid)
+    base = max(ts, int(existing["expires"])) if (existing and existing["plan"] == "premium") else ts
+    exp = base + days * 86400
+    db.query(
+        """INSERT INTO subscriptions(person,plan,expires,updated) VALUES(?,'premium',?,?)
+        ON CONFLICT(person) DO UPDATE SET plan='premium',expires=excluded.expires,updated=excluded.updated""",
+        uid,
+        exp,
+        ts,
+    )
+    return exp
+
+
+@app.post("/api/billing/razorpay/order")
+def create_razorpay_order(req: Request):
+    key_id, key_secret = razorpay_creds()
+    require(key_id and key_secret, "Razorpay keys are not configured on the server yet.", 503)
+    with transaction() as db:
+        u = user(db, req)
+        amount_cents = PREMIUM_PRICE_USD * 100
+        receipt = f"rr_{secrets.token_hex(8)}"
+        try:
+            r = httpx.post(
+                "https://api.razorpay.com/v1/orders",
+                auth=(key_id, key_secret),
+                json={
+                    "amount": amount_cents,
+                    "currency": "USD",
+                    "receipt": receipt,
+                    "notes": {"person": u["id"], "plan": "premium"},
+                },
+                timeout=10,
+            )
+        except httpx.HTTPError:
+            raise HTTPException(503, "Unable to reach Razorpay.")
+        require(r.status_code in (200, 201), "Razorpay order creation failed.", 502)
+        order = r.json()
+        db.query(
+            "INSERT INTO payments(id,person,order_id,payment_id,amount_cents,currency,status,created) VALUES(?,?,?,'',?,?,'created',?)",
+            token(),
+            u["id"],
+            order["id"],
+            amount_cents,
+            "USD",
+            now(),
+        )
+        return {
+            "order_id": order["id"],
+            "amount": amount_cents,
+            "currency": "USD",
+            "key_id": key_id,
+            "user_name": u["name"],
+            "user_email": u["email"],
+        }
+
+
+class RazorpayVerifyPayload(Data):
+    razorpay_order_id: str = Field(min_length=4, max_length=120)
+    razorpay_payment_id: str = Field(min_length=4, max_length=120)
+    razorpay_signature: str = Field(min_length=10, max_length=256)
+
+
+@app.post("/api/billing/razorpay/verify")
+def verify_razorpay_payment(data: RazorpayVerifyPayload, req: Request):
+    _, key_secret = razorpay_creds()
+    require(key_secret, "Razorpay keys are not configured.", 503)
+    msg = f"{data.razorpay_order_id}|{data.razorpay_payment_id}".encode()
+    expected = hmac.new(key_secret.encode(), msg, hashlib.sha256).hexdigest()
+    require(hmac.compare_digest(expected, data.razorpay_signature), "Invalid payment signature.", 400)
+    with transaction() as db:
+        uid = user(db, req)["id"]
+        pay = db.one(
+            "SELECT id,status FROM payments WHERE order_id=? AND person=?",
+            data.razorpay_order_id,
+            uid,
+        )
+        require(pay, "Payment order not found.", 404)
+        if pay["status"] == "paid":
+            return {"ok": True, "expires": get_plan(db, uid)["expires"]}
+        db.query(
+            "UPDATE payments SET payment_id=?,status='paid' WHERE id=?",
+            data.razorpay_payment_id,
+            pay["id"],
+        )
+        exp = activate_premium_for_user(db, uid, 30)
+        return {"ok": True, "expires": exp}
+
+
+@app.post("/api/billing/razorpay/webhook")
+async def razorpay_webhook(req: Request):
+    secret = os.getenv("RAZORPAY_WEBHOOK_SECRET", "").strip()
+    require(secret, "Webhook secret not configured.", 503)
+    raw = await req.body()
+    sig = req.headers.get("x-razorpay-signature", "")
+    expected = hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
+    require(sig and hmac.compare_digest(expected, sig), "Invalid webhook signature.", 400)
+    payload = json.loads(raw.decode("utf-8"))
+    event = payload.get("event", "")
+    if event not in ("payment.captured", "order.paid"):
+        return {"ok": True}
+    entity = (payload.get("payload") or {}).get("payment", {}).get("entity") or {}
+    order_id = entity.get("order_id") or ""
+    payment_id = entity.get("id") or ""
+    if not order_id:
+        return {"ok": True}
+    with transaction() as db:
+        pay = db.one("SELECT id,person,status FROM payments WHERE order_id=?", order_id)
+        if pay and pay["status"] != "paid":
+            db.query("UPDATE payments SET payment_id=?,status='paid' WHERE id=?", payment_id, pay["id"])
+            activate_premium_for_user(db, pay["person"], 30)
+    return {"ok": True}
 
 
 @app.post("/api/premium/preview/{pid}")
@@ -1391,7 +1601,22 @@ def set_preview_settings(pid: str, data: PreviewPayload, req: Request):
             1 if data.show_watermark else 0,
             now(),
         )
-        return {"ok": True, "bg": data.bg, "accent": data.accent, "show_watermark": data.show_watermark}
+        db.query(
+            """INSERT INTO preview_overrides(product,title,tagline,updated) VALUES(?,?,?,?)
+            ON CONFLICT(product) DO UPDATE SET title=excluded.title,tagline=excluded.tagline,updated=excluded.updated""",
+            pid,
+            data.title.strip()[:48],
+            data.tagline.strip()[:110],
+            now(),
+        )
+        return {
+            "ok": True,
+            "bg": data.bg,
+            "accent": data.accent,
+            "show_watermark": data.show_watermark,
+            "title": data.title.strip()[:48],
+            "tagline": data.tagline.strip()[:110],
+        }
 
 
 class AdminPlanPayload(Data):
@@ -1419,25 +1644,30 @@ def admin_set_plan(data: AdminPlanPayload, req: Request):
         return {"email": data.email.lower(), "plan": data.plan, "expires": exp}
 
 
-@app.get("/p/{pid}", response_class=HTMLResponse)
-def product_page(pid: str, req: Request):
+def render_product_html(pid: str, req: Request):
     with transaction(False) as db:
         p = live(db, pid)
-    title = html.escape(p["name"])
-    desc = html.escape(p["tagline"])
+        plan = get_plan(db, p["owner"])
+        ov = db.one("SELECT title,tagline FROM preview_overrides WHERE product=?", pid) if plan["is_premium"] else None
+        ps = db.one("SELECT show_watermark FROM preview_settings WHERE product=?", pid) if plan["is_premium"] else None
+    raw_title = (ov["title"] if (ov and ov["title"]) else p["name"])
+    raw_desc = (ov["tagline"] if (ov and ov["tagline"]) else p["tagline"])
+    show_wm = not (plan["is_premium"] and ps and not ps["show_watermark"])
+    title = html.escape(raw_title + (" • RankRush" if show_wm else ""))
+    desc = html.escape(raw_desc)
     img_url = f"{ORIGIN}/preview/{pid}.jpg"
     page_url = f"{ORIGIN}/p/{pid}"
     tags = (
         f'<meta property="og:type" content="website"/>'
         f'<meta property="og:url" content="{page_url}"/>'
-        f'<meta property="og:title" content="{title} • RankRush"/>'
+        f'<meta property="og:title" content="{title}"/>'
         f'<meta property="og:description" content="{desc}"/>'
         f'<meta property="og:image" content="{img_url}"/>'
         f'<meta property="og:image:type" content="image/jpeg"/>'
         f'<meta property="og:image:width" content="1200"/>'
         f'<meta property="og:image:height" content="630"/>'
         '<meta name="twitter:card" content="summary_large_image"/>'
-        f'<meta name="twitter:title" content="{title} • RankRush"/>'
+        f'<meta name="twitter:title" content="{title}"/>'
         f'<meta name="twitter:description" content="{desc}"/>'
         f'<meta name="twitter:image" content="{img_url}"/>'
     )
@@ -1452,6 +1682,23 @@ def product_page(pid: str, req: Request):
     return resp
 
 
+@app.get("/", response_class=HTMLResponse)
+def home_or_custom_domain(req: Request):
+    host = (req.headers.get("host") or "").split(":")[0].lower()
+    primary_host = (urlparse(ORIGIN).hostname or "").lower()
+    if host and host != primary_host:
+        with transaction(False) as db:
+            dom = db.one("SELECT product FROM custom_domains WHERE domain=? AND verified=1", host)
+        if dom:
+            return render_product_html(dom["product"], req)
+    return HTMLResponse((OUT / "index.html").read_text(encoding="utf8"))
+
+
+@app.get("/p/{pid}", response_class=HTMLResponse)
+def product_page(pid: str, req: Request):
+    return render_product_html(pid, req)
+
+
 @app.get("/preview/{pid}.jpg")
 def branded(pid: str):
     import base64
@@ -1462,11 +1709,14 @@ def branded(pid: str):
         p = live(db, pid)
         plan = get_plan(db, p["owner"])
         ps = db.one("SELECT bg,accent,show_watermark FROM preview_settings WHERE product=?", pid)
+        ov = db.one("SELECT title,tagline FROM preview_overrides WHERE product=?", pid) if plan["is_premium"] else None
     show_wm = not (plan["is_premium"] and ps and not ps["show_watermark"])
-    # For Paid Premium with watermark removed or custom colors, render cleanly server-side.
-    if plan["is_premium"] and ps:
-        bg_hex = ps["bg"] if HEX_RE.fullmatch(ps["bg"]) else "#faf8f5"
-        accent_hex = ps["accent"] if HEX_RE.fullmatch(ps["accent"]) else "#ea580c"
+    disp_name = (ov["title"] if (ov and ov["title"]) else p["name"])
+    disp_tag = (ov["tagline"] if (ov and ov["tagline"]) else p["tagline"])
+    # For Paid Premium with watermark removed, custom colors, or text overrides, render server-side.
+    if plan["is_premium"] and (ps or ov):
+        bg_hex = ps["bg"] if (ps and HEX_RE.fullmatch(ps["bg"])) else "#faf8f5"
+        accent_hex = ps["accent"] if (ps and HEX_RE.fullmatch(ps["accent"])) else "#ea580c"
         try:
             canvas = Image.new("RGB", (1200, 630), bg_hex)
             draw = ImageDraw.Draw(canvas)
@@ -1482,8 +1732,8 @@ def branded(pid: str):
                 canvas.paste(sh, (860 - sh.width // 2, 315 - sh.height // 2))
             font_lg = ImageFont.load_default(size=46)
             font_md = ImageFont.load_default(size=26)
-            draw.text((54, 195), p["name"][:32], fill="#171512", font=font_lg)
-            draw.text((54, 270), p["tagline"][:60], fill="#44403c", font=font_md)
+            draw.text((54, 195), disp_name[:32], fill="#171512", font=font_lg)
+            draw.text((54, 270), disp_tag[:60], fill="#44403c", font=font_md)
             if show_wm:
                 draw.text((54, 540), "RankRush", fill=accent_hex, font=font_md)
             out = BytesIO()

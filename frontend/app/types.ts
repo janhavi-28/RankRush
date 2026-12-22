@@ -45,6 +45,18 @@ export type PreviewSettings = {
   bg: string;
   accent: string;
   show_watermark: number | boolean;
+  title?: string;
+  tagline?: string;
+};
+
+export type PremiumSpot = {
+  id: string;
+  name: string;
+  tagline: string;
+  logo: string;
+  domain: string;
+  category: string;
+  pricing: string;
 };
 
 export type PlanInfo = {
@@ -53,6 +65,7 @@ export type PlanInfo = {
   is_premium: boolean;
   free_limit: number;
   published_count: number;
+  price_usd?: number;
   payment_configured: boolean;
 };
 
@@ -173,6 +186,9 @@ export type Session = {
   };
   products: Product[];
   featured?: Product[];
+  premium_spots?: PremiumSpot[];
+  premium_spot_limit?: number;
+  premium_spots_left?: number;
   mine: Full[];
   queue: Full[];
   stats: {

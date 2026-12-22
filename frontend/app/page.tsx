@@ -362,7 +362,49 @@ export default function App() {
   const stats = session?.stats;
   const plan = session?.plan;
   const isPremium = Boolean(plan?.is_premium);
+  const priceUsd = plan?.price_usd ?? 29;
   const analyticsActive = Boolean(stats?.analytics_active || (stats && stats.until * 1000 > Date.now()));
+
+  async function startRazorpayUpgrade() {
+    if (!user) {
+      openLogin("Rewards");
+      return;
+    }
+    await run(async () => {
+      const order = await api("billing/razorpay/order", {});
+      if (!(window as any).Razorpay) {
+        await new Promise<void>((ok, no) => {
+          const sc = document.createElement("script");
+          sc.src = "https://checkout.razorpay.com/v1/checkout.js";
+          sc.onload = () => ok();
+          sc.onerror = () => no(Error("Unable to load Razorpay Checkout."));
+          document.head.appendChild(sc);
+        });
+      }
+      const RazorpayCtor = (window as any).Razorpay;
+      const rzp = new RazorpayCtor({
+        key: order.key_id,
+        amount: order.amount,
+        currency: order.currency,
+        name: "RankRush",
+        description: `Paid Premium ($${priceUsd}/month)`,
+        order_id: order.order_id,
+        prefill: { name: order.user_name, email: order.user_email },
+        handler: async (resp: any) => {
+          await run(async () => {
+            await api("billing/razorpay/verify", {
+              razorpay_order_id: resp.razorpay_order_id,
+              razorpay_payment_id: resp.razorpay_payment_id,
+              razorpay_signature: resp.razorpay_signature,
+            });
+            await refresh();
+            setNotice("Paid Premium is now active.");
+          });
+        },
+      });
+      rzp.open();
+    });
+  }
 
   const alerts = (
     <>
@@ -381,11 +423,12 @@ export default function App() {
 
   const comparisonRows: [string, string, string][] = [
     ["Product listing", "Yes (up to 2 active)", "Unlimited"],
+    ["Homepage left & right side rails", "No", "Included"],
     ["Referral tracking", "Yes", "Yes"],
     ["Earn and redeem points", "Yes", "Yes"],
-    ["Weekly leaderboard", "Yes", "Yes"],
+    ["Weekly leaderboard", "Yes (referral-only)", "Yes (referral-only)"],
     ["Website watermark", "Visible", "Removed"],
-    ["Custom domain", "No", "Yes"],
+    ["Custom domain + DNS verify", "No", "Yes"],
     ["Custom social preview", "Limited", "Full"],
     ["Advanced analytics", "Via 50 points (2 days)", "Included"],
   ];
@@ -412,7 +455,7 @@ export default function App() {
         onListClick={() => openEditor()}
       />
 
-      <main className="rr-shell rr-main">
+      <main className={`rr-shell rr-main ${page === "Discover" ? "rr-shell-wide" : ""}`}>
         {!modal && alerts}
 
         {page === "Discover" && (
@@ -424,6 +467,7 @@ export default function App() {
             onQuickList={(url, category) => openEditor(undefined, url, category)}
             onOpenProduct={handleOpenProduct}
             onShareProduct={handleShareProduct}
+            onUpgrade={() => navigate("Rewards")}
             urlInputRef={urlInputRef}
           />
         )}
@@ -473,20 +517,30 @@ export default function App() {
               run(async () => {
                 await api("premium/domain/" + pid, { domain });
                 await refresh();
-                setNotice("Custom domain saved. Add the TXT record shown to verify DNS.");
+                setNotice("Custom domain saved. Add the TXT record shown, then click Verify DNS.");
               })
             }
-            onSavePreview={(pid, bg, accent, showWm) =>
+            onVerifyDomain={(pid) =>
+              run(async () => {
+                const res = await api("premium/domain/" + pid + "/verify", {});
+                await refresh();
+                setNotice(res.verified ? `${res.domain} verified.` : res.detail);
+              })
+            }
+            onSavePreview={(pid, bg, accent, showWm, title, tagline) =>
               run(async () => {
                 await api("premium/preview/" + pid, {
                   bg,
                   accent,
                   show_watermark: showWm,
+                  title,
+                  tagline,
                 });
                 await refresh();
                 setNotice("Social preview settings updated.");
               })
             }
+            onUpgrade={startRazorpayUpgrade}
             onNavigate={navigate}
           />
         )}
@@ -630,12 +684,26 @@ export default function App() {
                   </tbody>
                 </table>
               </div>
-              {!plan?.payment_configured && (
-                <p className="rr-alert rr-alert-note rr-mt">
-                  Billing gateway is not connected yet in this environment.
-                  Admins can grant or test Paid Premium directly from the
-                  Admin tab.
-                </p>
+              {!isPremium && (
+                <div className="rr-upgrade-row rr-mt">
+                  <button
+                    type="button"
+                    className="rr-btn rr-btn-accent"
+                    disabled={busy || !plan?.payment_configured}
+                    onClick={startRazorpayUpgrade}
+                  >
+                    {plan?.payment_configured
+                      ? `Upgrade to Paid Premium — $${priceUsd}/mo`
+                      : `Paid Premium ($${priceUsd}/mo) — Add Razorpay keys to enable checkout`}
+                  </button>
+                  {!plan?.payment_configured && (
+                    <p className="rr-alert rr-alert-note rr-mt-sm">
+                      Add <code>RAZORPAY_KEY_ID</code> and <code>RAZORPAY_KEY_SECRET</code> to
+                      environment variables to enable live Razorpay checkout. Admins can also
+                      grant Paid Premium from the Admin tab.
+                    </p>
+                  )}
+                </div>
               )}
             </section>
 

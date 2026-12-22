@@ -326,3 +326,46 @@ class Journey(unittest.TestCase):
         self.assertTrue(preview_resp.content.startswith(b"\xff\xd8"))
         # Analytics stays accessible via Premium
         self.assertTrue(founder.get("/api/analytics/" + p1).json()["via_premium"])
+
+    def test_razorpay_dns_verify_preview_override_and_premium_rails(self):
+        import hashlib, hmac, json
+        founder = self.login(self.client(), "rzpuser")
+        p1 = self.post(founder, "products", dict(PRODUCT, name="RailApp", url="https://railapp.example.org"))["id"]
+        # Without Razorpay keys configured -> 503
+        with patch.dict("os.environ", {"RAZORPAY_KEY_ID": "", "RAZORPAY_KEY_SECRET": ""}):
+            self.post(founder, "billing/razorpay/order", {}, 503)
+        # With Razorpay keys configured -> create order + verify signature + webhook
+        with patch.dict("os.environ", {"RAZORPAY_KEY_ID": "rzp_test_123", "RAZORPAY_KEY_SECRET": "sec_123", "RAZORPAY_WEBHOOK_SECRET": "whsec_123"}):
+            with patch.object(web.httpx, "post") as mock_rzp:
+                mock_rzp.return_value.status_code = 200
+                mock_rzp.return_value.json.return_value = {"id": "order_test_001"}
+                order = self.post(founder, "billing/razorpay/order", {})
+                self.assertEqual(order["order_id"], "order_test_001")
+                self.assertEqual(order["amount"], 2900)
+                self.assertEqual(order["currency"], "USD")
+            sig = hmac.new(b"sec_123", b"order_test_001|pay_test_001", hashlib.sha256).hexdigest()
+            self.post(founder, "billing/razorpay/verify", {"razorpay_order_id": "order_test_001", "razorpay_payment_id": "pay_test_001", "razorpay_signature": "bad_signature_1234"}, 400)
+            res = self.post(founder, "billing/razorpay/verify", {"razorpay_order_id": "order_test_001", "razorpay_payment_id": "pay_test_001", "razorpay_signature": sig})
+            self.assertTrue(res["ok"])
+            # Webhook idempotency check
+            wh_body = json.dumps({"event": "payment.captured", "payload": {"payment": {"entity": {"order_id": "order_test_001", "id": "pay_test_001"}}}}).encode()
+            wh_sig = hmac.new(b"whsec_123", wh_body, hashlib.sha256).hexdigest()
+            wh_resp = founder.post("/api/billing/razorpay/webhook", content=wh_body, headers={"x-razorpay-signature": wh_sig})
+            self.assertEqual(wh_resp.status_code, 200)
+        # Paid Premium user now appears in homepage premium_spots!
+        st = self.state(founder)
+        self.assertTrue(st["plan"]["is_premium"])
+        self.assertEqual(len(st["premium_spots"]), 1)
+        self.assertEqual(st["premium_spots"][0]["id"], p1)
+        # Custom domain + DNS TXT verification (mocked DoH)
+        dom = self.post(founder, "premium/domain/" + p1, {"domain": "app.railapp.example.org"})
+        with patch.object(web.httpx, "get") as mock_dns:
+            mock_dns.return_value.status_code = 200
+            mock_dns.return_value.json.return_value = {"Answer": [{"data": f'"{dom["token"]}"'}]}
+            ver = self.post(founder, "premium/domain/" + p1 + "/verify", {})
+            self.assertTrue(ver["verified"])
+        # Preview overrides + watermark removal reflected in /p/{pid}
+        self.post(founder, "premium/preview/" + p1, {"bg": "#ffffff", "accent": "#ea580c", "show_watermark": False, "title": "RailApp Pro", "tagline": "Custom social tagline"})
+        html_page = founder.get("/p/" + p1).text
+        self.assertIn("RailApp Pro", html_page)
+        self.assertNotIn("RailApp Pro • RankRush", html_page)

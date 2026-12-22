@@ -23,9 +23,32 @@ import {
   timeAgo,
   visitorsFor,
   type Product,
+  type PremiumSpot,
   type RankTab,
   type Session,
 } from "../types";
+
+function SideSpotCard({
+  spot,
+  tintIndex,
+  onOpen,
+}: {
+  spot: PremiumSpot;
+  tintIndex: number;
+  onOpen: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={`rr-side-spot rr-tint-${tintIndex % 6}`}
+      onClick={onOpen}
+    >
+      <img className="rr-spot-logo" src={spot.logo} alt={`${spot.name} logo`} />
+      <strong className="rr-spot-name">{spot.name}</strong>
+      <span className="rr-spot-tag">{spot.tagline}</span>
+    </button>
+  );
+}
 
 export function LeaderboardView({
   session,
@@ -35,6 +58,7 @@ export function LeaderboardView({
   onQuickList,
   onOpenProduct,
   onShareProduct,
+  onUpgrade,
   urlInputRef,
 }: {
   session: Session | null;
@@ -44,6 +68,7 @@ export function LeaderboardView({
   onQuickList: (url: string, category: string) => void;
   onOpenProduct: (p: Product) => void;
   onShareProduct: (p: Product) => void;
+  onUpgrade: () => void;
   urlInputRef: React.RefObject<HTMLInputElement | null>;
 }) {
   const [query, setQuery] = useState("");
@@ -53,6 +78,12 @@ export function LeaderboardView({
 
   const allProducts = session?.products || [];
   const featured = session?.featured || [];
+  const premiumSpots = session?.premium_spots || [];
+  const spotLimit = session?.premium_spot_limit ?? 12;
+  const spotsLeft = session?.premium_spots_left ?? Math.max(0, spotLimit - premiumSpots.length);
+  const leftSpots = premiumSpots.filter((_, idx) => idx % 2 === 0);
+  const rightSpots = premiumSpots.filter((_, idx) => idx % 2 === 1);
+  const priceUsd = session?.plan?.price_usd ?? 29;
   const claimPoints = session?.claim_top ? session.claim_top[tab] : 1;
 
   const filtered = allProducts
@@ -127,8 +158,34 @@ export function LeaderboardView({
         ? "Resets daily at 00:00 IST"
         : "Resets Monday at 00:00 IST";
 
+  function openSpot(spot: PremiumSpot) {
+    const match = allProducts.find((p) => p.id === spot.id);
+    if (match) {
+      onOpenProduct(match);
+    }
+  }
+
   return (
-    <div className="rr-home">
+    <div className="rr-home-frame">
+      <aside className="rr-rail rr-rail-left" aria-label="Premium showcase left">
+        {leftSpots.map((spot, i) => (
+          <SideSpotCard
+            key={spot.id}
+            spot={spot}
+            tintIndex={i * 2}
+            onOpen={() => openSpot(spot)}
+          />
+        ))}
+        {spotsLeft > 0 && leftSpots.length === 0 && (
+          <button type="button" className="rr-spot-cta" onClick={onUpgrade}>
+            <strong>Premium spot</strong>
+            <span>{spotsLeft}/{spotLimit} spots left</span>
+            <small>Upgrade ${priceUsd}/mo</small>
+          </button>
+        )}
+      </aside>
+
+      <div className="rr-home">
       <section className="rr-hero">
         <div className="rr-hero-badge">
           <span className="rr-live-dot" aria-hidden="true" />
@@ -526,6 +583,44 @@ export function LeaderboardView({
           )}
         </aside>
       </div>
+
+      {premiumSpots.length > 0 && (
+        <section className="rr-mobile-spots" aria-label="Premium showcase">
+          <div className="rr-list-header">
+            <span className="rr-list-title">Premium showcase</span>
+            <button type="button" className="rr-text-link" onClick={onUpgrade}>
+              {spotsLeft}/{spotLimit} spots left · ${priceUsd}/mo
+            </button>
+          </div>
+          <div className="rr-mobile-spots-grid">
+            {premiumSpots.map((spot, i) => (
+              <SideSpotCard
+                key={"mob-" + spot.id}
+                spot={spot}
+                tintIndex={i}
+                onOpen={() => openSpot(spot)}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+      </div>
+
+      <aside className="rr-rail rr-rail-right" aria-label="Premium showcase right">
+        {rightSpots.map((spot, i) => (
+          <SideSpotCard
+            key={spot.id}
+            spot={spot}
+            tintIndex={i * 2 + 1}
+            onOpen={() => openSpot(spot)}
+          />
+        ))}
+        <button type="button" className="rr-spot-cta" onClick={onUpgrade}>
+          <strong>Feature here</strong>
+          <span>{spotsLeft}/{spotLimit} spots left</span>
+          <small>Paid Premium · ${priceUsd}/mo</small>
+        </button>
+      </aside>
     </div>
   );
 }

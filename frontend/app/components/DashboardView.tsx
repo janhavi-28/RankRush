@@ -28,7 +28,9 @@ export function DashboardView({
   onOpenCustomize,
   onUnlockFeatured,
   onSaveDomain,
+  onVerifyDomain,
   onSavePreview,
+  onUpgrade,
   onNavigate,
 }: {
   session: Session;
@@ -42,13 +44,16 @@ export function DashboardView({
   onOpenCustomize: (p: Full) => void;
   onUnlockFeatured: (p: Full) => void;
   onSaveDomain: (pid: string, domain: string) => void;
-  onSavePreview: (pid: string, bg: string, accent: string, showWm: boolean) => void;
+  onVerifyDomain: (pid: string) => void;
+  onSavePreview: (pid: string, bg: string, accent: string, showWm: boolean, title: string, tagline: string) => void;
+  onUpgrade: () => void;
   onNavigate: (page: string) => void;
 }) {
   const stats = session.stats;
   const plan = session.plan;
   const totals = session.builder_totals || { visitors: 0, opens: 0, clicks: 0, products_count: 0 };
   const isPremium = Boolean(plan?.is_premium);
+  const priceUsd = plan?.price_usd ?? 29;
   const freeLimit = plan?.free_limit ?? 2;
   const publishedCount = plan?.published_count ?? 0;
 
@@ -279,88 +284,142 @@ export function DashboardView({
                   </div>
 
                   {!isPremium ? (
-                    <p className="rr-muted-line">
-                      Watermark removal, custom domain connection, and full
-                      custom social preview colors are exclusive to Paid Premium
-                      subscribers.
-                    </p>
-                  ) : (
-                    <div className="rr-two-col">
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          const domain = String(
-                            new FormData(e.currentTarget).get("domain") || "",
-                          );
-                          onSaveDomain(p.id, domain);
-                        }}
+                    <div className="rr-premium-upsell">
+                      <p className="rr-muted-line">
+                        Paid Premium (${priceUsd}/mo) unlocks watermark removal,
+                        verified custom domains, full social preview editing,
+                        left &amp; right homepage showcase placement, always-on
+                        analytics, and unlimited product listings.
+                      </p>
+                      <button
+                        type="button"
+                        className="rr-btn rr-btn-accent rr-btn-sm rr-mt-sm"
+                        disabled={busy}
+                        onClick={onUpgrade}
                       >
-                        <label className="rr-label">
-                          Custom domain
-                          <input
-                            name="domain"
-                            placeholder="app.yourdomain.com"
-                            defaultValue={p.custom_domain_info?.domain || ""}
-                          />
-                        </label>
-                        {p.custom_domain_info && (
-                          <small className="rr-field-help">
-                            TXT: {p.custom_domain_info.token} (
-                            {p.custom_domain_info.verified ? "Verified" : "Pending DNS"})
-                          </small>
-                        )}
-                        <button
-                          type="submit"
-                          className="rr-btn rr-btn-outline rr-btn-xs"
-                          disabled={busy}
-                        >
-                          Save domain
-                        </button>
-                      </form>
-
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          const fd = new FormData(e.currentTarget);
-                          onSavePreview(
-                            p.id,
-                            String(fd.get("bg") || "#faf8f5"),
-                            String(fd.get("accent") || "#ea580c"),
-                            fd.get("show_watermark") === "on",
-                          );
-                        }}
-                      >
-                        <label className="rr-label">
-                          Preview background hex
-                          <input
-                            name="bg"
-                            defaultValue={p.preview_settings?.bg || "#faf8f5"}
-                          />
-                        </label>
-                        <label className="rr-label">
-                          Preview accent hex
-                          <input
-                            name="accent"
-                            defaultValue={p.preview_settings?.accent || "#ea580c"}
-                          />
-                        </label>
-                        <label className="rr-check">
-                          <input
-                            type="checkbox"
-                            name="show_watermark"
-                            defaultChecked={Boolean(p.preview_settings?.show_watermark)}
-                          />
-                          <span>Show RankRush watermark</span>
-                        </label>
-                        <button
-                          type="submit"
-                          className="rr-btn rr-btn-outline rr-btn-xs"
-                          disabled={busy}
-                        >
-                          Save preview style
-                        </button>
-                      </form>
+                        Upgrade to Premium (${priceUsd}/mo)
+                      </button>
                     </div>
+                  ) : (
+                    <>
+                      <div className="rr-two-col">
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            const domain = String(
+                              new FormData(e.currentTarget).get("domain") || "",
+                            );
+                            onSaveDomain(p.id, domain);
+                          }}
+                        >
+                          <label className="rr-label">
+                            Custom domain
+                            <input
+                              name="domain"
+                              placeholder="app.yourdomain.com"
+                              defaultValue={p.custom_domain_info?.domain || ""}
+                            />
+                          </label>
+                          {p.custom_domain_info && (
+                            <small className="rr-field-help">
+                              TXT: {p.custom_domain_info.token} ·{" "}
+                              {p.custom_domain_info.verified ? "Verified" : "Pending DNS"}
+                            </small>
+                          )}
+                          <div className="rr-btn-row">
+                            <button
+                              type="submit"
+                              className="rr-btn rr-btn-outline rr-btn-xs"
+                              disabled={busy}
+                            >
+                              Save domain
+                            </button>
+                            {p.custom_domain_info && !p.custom_domain_info.verified && (
+                              <button
+                                type="button"
+                                className="rr-btn rr-btn-soft rr-btn-xs"
+                                disabled={busy}
+                                onClick={() => onVerifyDomain(p.id)}
+                              >
+                                Verify DNS
+                              </button>
+                            )}
+                          </div>
+                        </form>
+
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            const fd = new FormData(e.currentTarget);
+                            onSavePreview(
+                              p.id,
+                              String(fd.get("bg") || "#faf8f5"),
+                              String(fd.get("accent") || "#ea580c"),
+                              fd.get("show_watermark") === "on",
+                              String(fd.get("title") || ""),
+                              String(fd.get("tagline") || ""),
+                            );
+                          }}
+                        >
+                          <label className="rr-label">
+                            Preview background hex
+                            <input
+                              name="bg"
+                              defaultValue={p.preview_settings?.bg || "#faf8f5"}
+                            />
+                          </label>
+                          <label className="rr-label">
+                            Preview accent hex
+                            <input
+                              name="accent"
+                              defaultValue={p.preview_settings?.accent || "#ea580c"}
+                            />
+                          </label>
+                          <label className="rr-label">
+                            Custom preview title (optional)
+                            <input
+                              name="title"
+                              maxLength={48}
+                              placeholder={p.name}
+                              defaultValue={p.preview_settings?.title || ""}
+                            />
+                          </label>
+                          <label className="rr-label">
+                            Custom preview tagline (optional)
+                            <input
+                              name="tagline"
+                              maxLength={110}
+                              placeholder={p.tagline}
+                              defaultValue={p.preview_settings?.tagline || ""}
+                            />
+                          </label>
+                          <label className="rr-check">
+                            <input
+                              type="checkbox"
+                              name="show_watermark"
+                              defaultChecked={Boolean(p.preview_settings?.show_watermark)}
+                            />
+                            <span>Show RankRush watermark</span>
+                          </label>
+                          <button
+                            type="submit"
+                            className="rr-btn rr-btn-outline rr-btn-xs"
+                            disabled={busy}
+                          >
+                            Save preview style
+                          </button>
+                        </form>
+                      </div>
+
+                      <div className="rr-live-preview-wrap rr-mt">
+                        <small className="rr-field-help">Live social preview image</small>
+                        <img
+                          className="rr-detail-shot"
+                          src={`/preview/${p.id}.jpg?v=${p.preview_settings?.show_watermark ? 1 : 0}-${encodeURIComponent(p.preview_settings?.bg || "")}`}
+                          alt={`${p.name} social preview`}
+                        />
+                      </div>
+                    </>
                   )}
                 </div>
               </>
