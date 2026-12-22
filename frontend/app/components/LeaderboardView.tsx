@@ -1,50 +1,63 @@
 "use client";
 import { FormEvent, useState } from "react";
-import {
-  ArrowUpRight,
-  ChevronRight,
-  Eye,
-  Link2,
-  Plus,
-  Search,
-  Share2,
-  Star,
-  Tag,
-} from "lucide-react";
+import { Plus } from "lucide-react";
 import { Logo } from "./Logo";
 import {
-  cardInlineStyle,
+  api,
   categories,
   formatNumber,
-  gapFor,
   pointsFor,
   rankFor,
-  visitorsFor,
   type Product,
   type PremiumSpot,
   type RankTab,
   type Session,
 } from "../types";
 
-function SideSpotCard({
+function SponsorSlot({
   spot,
+  url,
   tintIndex,
-  onOpen,
+  spotsLeft,
+  spotLimit,
+  priceUsd,
+  onUpgrade,
 }: {
-  spot: PremiumSpot;
+  spot: PremiumSpot | null;
+  url: string;
   tintIndex: number;
-  onOpen: () => void;
+  spotsLeft: number;
+  spotLimit: number;
+  priceUsd: number;
+  onUpgrade: () => void;
 }) {
+  if (!spot) {
+    return (
+      <button type="button" className="rr-sponsor-empty" onClick={onUpgrade}>
+        <span className="rr-sponsor-plus" aria-hidden="true">
+          <Plus size={11} strokeWidth={3} color="#ffffff" />
+        </span>
+        <strong>Advertise here</strong>
+        <span>
+          {spotsLeft}/{spotLimit} spots left ·
+        </span>
+        <small>${priceUsd}/mo</small>
+      </button>
+    );
+  }
+
   return (
-    <button
-      type="button"
-      className={`rr-side-spot rr-tint-${tintIndex % 6}`}
-      onClick={onOpen}
+    <a
+      className={`rr-sponsor-card rr-tint-${tintIndex % 6}`}
+      href={url}
+      target="_blank"
+      rel="sponsored noopener"
     >
-      <img className="rr-spot-logo" src={spot.logo} alt={`${spot.name} logo`} />
-      <strong className="rr-spot-name">{spot.name}</strong>
-      <span className="rr-spot-tag">{spot.tagline}</span>
-    </button>
+      <span className="rr-sponsor-ad">Ad</span>
+      <img className="rr-sponsor-logo" src={spot.logo} alt={`${spot.name} logo`} />
+      <strong className="rr-sponsor-name">{spot.name}</strong>
+      <span className="rr-sponsor-desc">{spot.tagline}</span>
+    </a>
   );
 }
 
@@ -53,10 +66,8 @@ export function LeaderboardView({
   loading,
   tab,
   onTabChange,
-  onOpenTodayPage,
   onQuickList,
   onOpenProduct,
-  onShareProduct,
   onUpgrade,
   urlInputRef,
 }: {
@@ -64,40 +75,30 @@ export function LeaderboardView({
   loading: boolean;
   tab: RankTab;
   onTabChange: (t: RankTab) => void;
-  onOpenTodayPage: () => void;
+  onOpenTodayPage?: () => void;
   onQuickList: (url: string, category: string) => void;
   onOpenProduct: (p: Product) => void;
-  onShareProduct: (p: Product) => void;
+  onShareProduct?: (p: Product) => void;
   onUpgrade: () => void;
   urlInputRef: React.RefObject<HTMLInputElement | null>;
 }) {
-  const [query, setQuery] = useState("");
   const [category, setCategory] = useState("All");
   const [draftUrl, setDraftUrl] = useState("");
-  const [draftCategory, setDraftCategory] = useState(categories[0]);
 
   const allProducts = session?.products || [];
-  const featured = session?.featured || [];
   const premiumSpots = session?.premium_spots || [];
   const spotLimit = session?.premium_spot_limit ?? 12;
-  const spotsLeft = session?.premium_spots_left ?? Math.max(0, spotLimit - premiumSpots.length);
+  const spotsLeft =
+    session?.premium_spots_left ?? Math.max(0, spotLimit - premiumSpots.length);
   const leftSpots = premiumSpots.filter((_, idx) => idx % 2 === 0);
   const rightSpots = premiumSpots.filter((_, idx) => idx % 2 === 1);
+  const leftSlots = Array.from({ length: 6 }, (_, i) => leftSpots[i] ?? null);
+  const rightSlots = Array.from({ length: 6 }, (_, i) => rightSpots[i] ?? null);
   const priceUsd = session?.plan?.price_usd ?? 29;
   const claimPoints = session?.claim_top ? session.claim_top[tab] : 1;
 
   const filtered = allProducts
-    .filter((p) => {
-      const matchCat = category === "All" || p.category === category;
-      const needle = query.trim().toLowerCase();
-      const matchQuery =
-        !needle ||
-        [p.name, p.tagline, p.category, p.domain || ""]
-          .join(" ")
-          .toLowerCase()
-          .includes(needle);
-      return matchCat && matchQuery;
-    })
+    .filter((p) => category === "All" || p.category === category)
     .sort((a, b) => {
       const pa = pointsFor(a, tab);
       const pb = pointsFor(b, tab);
@@ -106,105 +107,70 @@ export function LeaderboardView({
       return a.id.localeCompare(b.id);
     });
 
-  const todayRanking = [...allProducts]
-    .sort((a, b) => {
-      if (b.points_today !== a.points_today) return b.points_today - a.points_today;
-      if (b.points_week !== a.points_week) return b.points_week - a.points_week;
-      return b.published - a.published;
-    })
-    .slice(0, 1);
-
-  const live = session?.live;
-  const stats = [
-    {
-      label: "Online now",
-      value: live ? formatNumber(live.online_now) : "--",
-      live: true,
-    },
-    {
-      label: "Visitors today",
-      value: live ? formatNumber(live.visitors_today) : "--",
-    },
-    {
-      label: "Listed products",
-      value: live ? formatNumber(live.products_count) : "--",
-    },
-    {
-      label: "Referral points",
-      value: live ? formatNumber(live.points_total) : "--",
-    },
-  ];
-
   function handleLaunch(e: FormEvent) {
     e.preventDefault();
     const cleaned = draftUrl.trim();
     const normalized =
       cleaned && !/^https?:\/\//i.test(cleaned) ? "https://" + cleaned : cleaned;
-    onQuickList(normalized, draftCategory);
+    const chosenCategory = category === "All" ? categories[0] : category;
+    onQuickList(normalized, chosenCategory);
+  }
+
+  function spotUrl(spot: PremiumSpot | null): string {
+    if (!spot) return "#";
+    const match = allProducts.find((p) => p.id === spot.id);
+    if (match?.url) return match.url;
+    if (spot.domain) return `https://${spot.domain}`;
+    return `/p/${spot.id}`;
   }
 
   const tabMeta: { id: RankTab; label: string }[] = [
-    { id: "all", label: "All-time" },
     { id: "weekly", label: "Weekly" },
     { id: "today", label: "Today" },
+    { id: "all", label: "All-time" },
   ];
 
-  const tabSubLabel =
-    tab === "all"
-      ? "All-time leader"
-      : tab === "today"
-        ? "Resets daily at 00:00 IST"
-        : "Resets Monday at 00:00 IST";
-
-  function openSpot(spot: PremiumSpot) {
-    const match = allProducts.find((p) => p.id === spot.id);
-    if (match) {
-      onOpenProduct(match);
-    }
-  }
-
   return (
-    <div className="rr-home-frame">
-      <aside className="rr-rail rr-rail-left" aria-label="Premium showcase left">
-        {leftSpots.map((spot, i) => (
-          <SideSpotCard
-            key={spot.id}
+    <div className="rr-home-wrap">
+      <aside className="rr-rail rr-rail-left" aria-label="Sponsored products left">
+        {leftSlots.map((spot, i) => (
+          <SponsorSlot
+            key={spot ? spot.id : `left-empty-${i}`}
             spot={spot}
+            url={spotUrl(spot)}
             tintIndex={i * 2}
-            onOpen={() => openSpot(spot)}
+            spotsLeft={spotsLeft}
+            spotLimit={spotLimit}
+            priceUsd={priceUsd}
+            onUpgrade={onUpgrade}
           />
         ))}
-        {spotsLeft > 0 && leftSpots.length === 0 && (
-          <button type="button" className="rr-spot-cta" onClick={onUpgrade}>
-            <strong>Premium spot</strong>
-            <span>{spotsLeft}/{spotLimit} spots left</span>
-            <small>Upgrade ${priceUsd}/mo</small>
-          </button>
-        )}
       </aside>
 
-      <div className="rr-home">
-      <section className="rr-hero">
-        <div className="rr-hero-badge">
-          <span className="rr-live-dot" aria-hidden="true" />
-          <span>Referral-ranked discovery · No bidding · No pay-to-rank</span>
-        </div>
+      <div className="rr-center-col">
+        <section className="rr-hero">
+          <div className="rr-hero-badge">
+            <span className="rr-hero-dot" aria-hidden="true" />
+            <span>Referral-ranked discovery · No bidding · No pay-to-rank</span>
+          </div>
 
-        <h1 className="rr-hero-title">
-          Claim #1 with{" "}
-          <span className="rr-hero-points">
-            {formatNumber(claimPoints)} {claimPoints === 1 ? "point" : "points"}
-          </span>
-        </h1>
+          <h1 className="rr-hero-title">
+            Claim #1 with{" "}
+            <span className="rr-hero-points">
+              {formatNumber(claimPoints)}{" "}
+              {claimPoints === 1 ? "point" : "points"}
+            </span>
+          </h1>
+          <p className="rr-hero-sub">
+            Submit your product instantly, share your referral link, and climb
+            the public leaderboard through verified visits, signups and launches.
+          </p>
 
-        <p className="rr-hero-sub">
-          Submit your product instantly, share your referral link, and climb the
-          public leaderboard through verified visits, signups and launches.
-        </p>
-
-        <form className="rr-launch-bar" onSubmit={handleLaunch} aria-label="List a product">
-          <div className="rr-launch-field rr-launch-url">
-            <Link2 size={16} className="rr-field-icon" aria-hidden="true" />
+          <form
+            className="rr-launch-bar"
+            onSubmit={handleLaunch}
+            aria-label="List a product"
+          >
             <input
               ref={urlInputRef}
               type="text"
@@ -214,387 +180,162 @@ export function LeaderboardView({
               value={draftUrl}
               onChange={(e) => setDraftUrl(e.target.value)}
             />
-          </div>
-          <div className="rr-launch-divider" aria-hidden="true" />
-          <div className="rr-launch-field rr-launch-cat">
-            <select
-              aria-label="Product category"
-              value={draftCategory}
-              onChange={(e) => setDraftCategory(e.target.value)}
-            >
-              {categories.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </div>
-          <button type="submit" className="rr-btn rr-btn-accent rr-launch-submit">
-            <Plus size={16} strokeWidth={2.5} />
-            <span>List Product</span>
-          </button>
-        </form>
+            <button type="submit" className="rr-launch-submit">
+              List product
+            </button>
+          </form>
+        </section>
 
-        <div className="rr-stats-strip" role="region" aria-label="Live statistics">
-          {stats.map((item) => (
-            <div key={item.label} className="rr-stat-pill">
-              {item.live && <span className="rr-live-dot" aria-hidden="true" />}
-              <strong>{item.value}</strong>
-              <span>{item.label}</span>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {featured.length > 0 && (
-        <section className="rr-featured-section" aria-label="Featured products">
-          <div className="rr-featured-head">
-            <h2>Featured spotlight</h2>
-            <span className="rr-featured-note">
-              Separate from referral leaderboard rank
-            </span>
-          </div>
-          <div className="rr-featured-grid">
-            {featured.map((p) => {
-              const cs = p.card_style;
+        <div className="rr-filters-bar">
+          <div
+            className="rr-timeframe-pills"
+            role="tablist"
+            aria-label="Ranking timeframe"
+          >
+            {tabMeta.map((item) => {
+              const active = tab === item.id;
               return (
-                <article
-                  key={"feat-" + p.id}
-                  className={`rr-featured-card ${cs?.glow_border ? "is-glow" : ""}`}
-                  style={cardInlineStyle(cs)}
+                <button
+                  key={item.id}
+                  role="tab"
+                  type="button"
+                  aria-selected={active}
+                  className={`rr-pill-tab ${active ? "is-active" : ""}`}
+                  onClick={() => onTabChange(item.id)}
                 >
-                  {cs?.banner_url && (
-                    <img
-                      className="rr-card-banner"
-                      src={cs.banner_url}
-                      alt={`${p.name} banner`}
-                    />
-                  )}
-                  <button
-                    type="button"
-                    className="rr-featured-inner"
-                    onClick={() => onOpenProduct(p)}
-                  >
-                    <Logo p={p} size="md" />
-                    <div className="rr-featured-info">
-                      <div className="rr-product-title-row">
-                        <h3>{p.name}</h3>
-                        <span className="rr-chip rr-chip-featured">Featured</span>
-                      </div>
-                      <p>{p.tagline}</p>
-                      <div className="rr-product-meta">
-                        <span className="rr-chip">{p.category}</span>
-                        {cs?.offer_code && (
-                          <span className="rr-offer-pill">
-                            <Tag size={11} aria-hidden="true" />
-                            {cs.offer_code}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </button>
-                </article>
+                  {item.label}
+                </button>
               );
             })}
           </div>
-        </section>
-      )}
 
-      <div className="rr-board-layout">
-        <section className="rr-board-main" aria-label="Product leaderboard">
-          <div className="rr-controls">
-            <div className="rr-tab-group" role="tablist" aria-label="Ranking timeframe">
-              {tabMeta.map((item) => {
-                const active = tab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    role="tab"
-                    type="button"
-                    aria-selected={active}
-                    className={`rr-tab-btn ${active ? "is-active" : ""}`}
-                    onClick={() => onTabChange(item.id)}
-                  >
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="rr-search-wrap">
-              <Search size={15} aria-hidden="true" />
-              <input
-                type="search"
-                aria-label="Search products"
-                placeholder="Search products..."
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <div className="rr-cat-row" role="group" aria-label="Category filters">
-            {["All", ...categories].map((c) => (
-              <button
-                key={c}
-                type="button"
-                className={`rr-cat-pill ${category === c ? "is-active" : ""}`}
-                onClick={() => setCategory(c)}
-              >
+          <select
+            className="rr-cat-select"
+            aria-label="Filter by category"
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+          >
+            <option value="All">All categories</option>
+            {categories.map((c) => (
+              <option key={c} value={c}>
                 {c}
-              </button>
+              </option>
             ))}
-          </div>
+          </select>
+        </div>
 
-          <div className="rr-list-header">
-            <span className="rr-list-title">
-              {tab === "all"
-                ? "All-time leaderboard"
-                : tab === "today"
-                  ? "Today's leaderboard"
-                  : "Weekly leaderboard"}
-            </span>
-            <span className="rr-list-meta">{tabSubLabel}</span>
-          </div>
-
+        <section className="rr-board-card" aria-label="Product leaderboard">
           {loading && !session && (
-            <div className="rr-empty-card">Loading leaderboard...</div>
+            <div className="rr-board-empty">Loading leaderboard...</div>
           )}
 
           {session && (
-            <div className="rr-rank-list">
+            <>
               {filtered.map((p) => {
                 const rank = rankFor(p, tab);
                 const pts = pointsFor(p, tab);
-                const vis = visitorsFor(p, tab);
-                const gap = gapFor(p, tab);
-                const isTop = rank === 1;
-                const isPodium = rank >= 1 && rank <= 3;
-                const cs = p.card_style;
-                const displayDomain = p.custom_domain || p.domain;
+                const isFirst = rank === 1;
 
                 return (
-                  <article
+                  <div
                     key={p.id}
-                    className={`rr-product-card ${isTop ? "is-first" : ""} ${cs?.glow_border ? "is-glow" : ""}`}
-                    style={cardInlineStyle(cs)}
+                    className={`rr-board-row ${isFirst ? "is-first" : ""}`}
                   >
-                    {cs?.banner_url && (
-                      <img
-                        className="rr-card-banner"
-                        src={cs.banner_url}
-                        alt={`${p.name} banner`}
-                      />
-                    )}
-                    <div className="rr-product-row">
-                      <button
-                        type="button"
-                        className="rr-product-main"
-                        onClick={() => onOpenProduct(p)}
-                      >
-                        <span
-                          className={`rr-rank-badge ${isPodium ? `is-r${rank}` : ""}`}
-                          aria-label={`Rank ${rank}`}
-                        >
-                          #{rank}
-                        </span>
-
-                        <Logo p={p} size="md" />
-
-                        <div className="rr-product-info">
-                          <div className="rr-product-title-row">
-                            <h3 className="rr-product-name">{p.name}</h3>
-                            {displayDomain && (
-                              <span className="rr-product-domain">{displayDomain}</span>
-                            )}
-                            {cs?.badge && (
-                              <span className="rr-chip rr-chip-premium">Premium</span>
-                            )}
-                          </div>
-                          <p className="rr-product-desc">{p.tagline}</p>
-                          <div className="rr-product-meta">
-                            <span className="rr-chip">{p.category}</span>
-                            <span className="rr-chip rr-chip-muted">{p.pricing}</span>
-                            <span className="rr-meta-item" title="Validated unique visitors">
-                              <Eye size={13} aria-hidden="true" />
-                              <span>
-                                {formatNumber(vis)} {vis === 1 ? "visitor" : "visitors"}
-                              </span>
-                            </span>
-                            <span className="rr-meta-item rr-rating-pill" title="Independent user rating">
-                              <Star size={12} fill="currentColor" aria-hidden="true" />
-                              <span>
-                                {p.stars ? `${Number(p.stars).toFixed(1)} (${p.votes})` : "No reviews"}
-                              </span>
-                            </span>
-                            {cs?.offer_code && (
-                              <span className="rr-offer-pill">
-                                <Tag size={11} aria-hidden="true" />
-                                {cs.offer_text ? `${cs.offer_text}: ` : ""}
-                                {cs.offer_code}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </button>
-
-                      <div className="rr-product-side">
-                        <div className="rr-points-box">
-                          <span className="rr-points-num">
-                            {formatNumber(pts)}
-                          </span>
-                          <span className="rr-points-unit">
-                            {pts === 1 ? "pt" : "pts"}
-                          </span>
-                        </div>
-
-                        <div className="rr-product-actions">
-                          <button
-                            type="button"
-                            className="rr-btn rr-btn-soft rr-btn-xs"
-                            aria-label={`Share ${p.name}`}
-                            onClick={() => onShareProduct(p)}
-                          >
-                            <Share2 size={13} aria-hidden="true" />
-                            <span>Share</span>
-                          </button>
-                          <button
-                            type="button"
-                            className="rr-btn rr-btn-outline rr-btn-xs"
-                            aria-label={`View details for ${p.name}`}
-                            onClick={() => onOpenProduct(p)}
-                          >
-                            <span>{cs?.cta_label || "Details"}</span>
-                            <ArrowUpRight size={13} aria-hidden="true" />
-                          </button>
-                        </div>
-
-                        {rank > 1 && gap > 0 && category === "All" && !query && (
-                          <span className="rr-gap-hint">+{formatNumber(gap)} to pass</span>
-                        )}
-                        {isTop && (
-                          <span className="rr-gap-hint is-leading">Leading</span>
-                        )}
+                    <button
+                      type="button"
+                      className="rr-board-main"
+                      onClick={() => onOpenProduct(p)}
+                    >
+                      <span className="rr-board-rank">{rank}</span>
+                      <Logo p={p} size="md" />
+                      <div className="rr-board-info">
+                        <strong className="rr-board-name">{p.name}</strong>
+                        <span className="rr-board-tagline">{p.tagline}</span>
                       </div>
+                    </button>
+
+                    <div className="rr-board-right">
+                      <span className="rr-board-pts">
+                        {formatNumber(pts)} pts
+                      </span>
+                      <a
+                        className={`rr-visit-btn ${isFirst ? "is-first" : ""}`}
+                        href={p.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => {
+                          api("out/" + p.id, {
+                            code: "",
+                            src: "",
+                            referrer: document.referrer || "",
+                          }).catch(() => {});
+                        }}
+                      >
+                        Visit
+                      </a>
                     </div>
-                  </article>
+                  </div>
                 );
               })}
 
-              {!allProducts.length && (
-                <div className="rr-empty-card">
-                  <p>No products listed yet. Be the first to launch and claim #1.</p>
+              {filtered.length < 3 && (
+                <div className="rr-board-open-spot">
+                  <span>Spot #3 is open. </span>
                   <button
                     type="button"
-                    className="rr-btn rr-btn-accent rr-btn-sm"
+                    className="rr-claim-link"
                     onClick={() => urlInputRef.current?.focus()}
                   >
-                    <Plus size={14} aria-hidden="true" />
-                    <span>List the first product</span>
+                    Claim it
                   </button>
                 </div>
               )}
-
-              {allProducts.length > 0 && !filtered.length && (
-                <div className="rr-empty-card">
-                  <p>No products match your current filter.</p>
-                  <button
-                    type="button"
-                    className="rr-btn rr-btn-outline rr-btn-sm"
-                    onClick={() => {
-                      setQuery("");
-                      setCategory("All");
-                    }}
-                  >
-                    Clear filters
-                  </button>
-                </div>
-              )}
-            </div>
+            </>
           )}
         </section>
 
-        <aside className="rr-sidebar" aria-label="Today's ranking and scoring">
-          <div className="rr-side-card">
-            <div className="rr-side-head">
-              <div className="rr-side-title-group">
-                <h2>Today&apos;s ranking</h2>
-                <span className="rr-side-tag">IST</span>
-              </div>
-              <button
-                type="button"
-                className="rr-see-all-link"
-                onClick={onOpenTodayPage}
-              >
-                <span>See all</span>
-                <ChevronRight size={14} aria-hidden="true" />
-              </button>
-            </div>
-
-            <div className="rr-today-list">
-              {!todayRanking.length && (
-                <p className="rr-muted-line">No products ranked today yet.</p>
-              )}
-              {todayRanking.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  className="rr-today-row"
-                  onClick={() => onOpenProduct(p)}
-                >
-                  <span className="rr-mini-rank is-r1">#1</span>
-                  <Logo p={p} size="sm" />
-                  <div className="rr-today-info">
-                    <strong>{p.name}</strong>
-                    <span>
-                      {formatNumber(p.visitors_today)}{" "}
-                      {p.visitors_today === 1 ? "visit" : "visits"} today
-                    </span>
-                  </div>
-                  <span className="rr-today-pts">+{formatNumber(p.points_today)}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        </aside>
-      </div>
-
-      {premiumSpots.length > 0 && (
-        <section className="rr-mobile-spots" aria-label="Premium showcase">
-          <div className="rr-list-header">
-            <span className="rr-list-title">Premium showcase</span>
-            <button type="button" className="rr-text-link" onClick={onUpgrade}>
-              {spotsLeft}/{spotLimit} spots left · ${priceUsd}/mo
-            </button>
-          </div>
+        <section className="rr-mobile-spots" aria-label="Sponsored products">
           <div className="rr-mobile-spots-grid">
             {premiumSpots.map((spot, i) => (
-              <SideSpotCard
-                key={"mob-" + spot.id}
+              <SponsorSlot
+                key={`mob-${spot.id}`}
                 spot={spot}
+                url={spotUrl(spot)}
                 tintIndex={i}
-                onOpen={() => openSpot(spot)}
+                spotsLeft={spotsLeft}
+                spotLimit={spotLimit}
+                priceUsd={priceUsd}
+                onUpgrade={onUpgrade}
               />
             ))}
+            {spotsLeft > 0 && (
+              <SponsorSlot
+                spot={null}
+                url="#"
+                tintIndex={0}
+                spotsLeft={spotsLeft}
+                spotLimit={spotLimit}
+                priceUsd={priceUsd}
+                onUpgrade={onUpgrade}
+              />
+            )}
           </div>
         </section>
-      )}
       </div>
 
-      <aside className="rr-rail rr-rail-right" aria-label="Premium showcase right">
-        {rightSpots.map((spot, i) => (
-          <SideSpotCard
-            key={spot.id}
+      <aside className="rr-rail rr-rail-right" aria-label="Sponsored products right">
+        {rightSlots.map((spot, i) => (
+          <SponsorSlot
+            key={spot ? spot.id : `right-empty-${i}`}
             spot={spot}
+            url={spotUrl(spot)}
             tintIndex={i * 2 + 1}
-            onOpen={() => openSpot(spot)}
+            spotsLeft={spotsLeft}
+            spotLimit={spotLimit}
+            priceUsd={priceUsd}
+            onUpgrade={onUpgrade}
           />
         ))}
-        <button type="button" className="rr-spot-cta" onClick={onUpgrade}>
-          <strong>Feature here</strong>
-          <span>{spotsLeft}/{spotLimit} spots left</span>
-          <small>Paid Premium · ${priceUsd}/mo</small>
-        </button>
       </aside>
     </div>
   );
