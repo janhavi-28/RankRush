@@ -1709,6 +1709,11 @@ def home_or_custom_domain(req: Request):
     return HTMLResponse((OUT / "index.html").read_text(encoding="utf8"))
 
 
+@app.get("/today", response_class=HTMLResponse)
+def today_page():
+    return HTMLResponse((OUT / "index.html").read_text(encoding="utf8"))
+
+
 @app.get("/p/{pid}", response_class=HTMLResponse)
 def product_page(pid: str, req: Request):
     return render_product_html(pid, req)

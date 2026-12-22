@@ -376,3 +376,4 @@ class Journey(unittest.TestCase):
             self.post(tester, "billing/redeem", {"code": "WRONG"}, 403)
             self.post(tester, "billing/redeem", {"code": "RANK-TEST-30"})
             self.assertTrue(self.state(tester)["plan"]["is_premium"])
+        self.assertEqual(founder.get("/today").status_code, 200)

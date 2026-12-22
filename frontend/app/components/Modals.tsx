@@ -55,6 +55,7 @@ export function SignInModal({
   busy,
   onSubmit,
   onMagicLink,
+  onForgotPassword,
   onGoogleOAuth,
 }: {
   session: Session | null;
@@ -67,6 +68,7 @@ export function SignInModal({
   busy: boolean;
   onSubmit: (e: FormEvent<HTMLFormElement>) => void;
   onMagicLink: () => void;
+  onForgotPassword: () => void;
   onGoogleOAuth: () => void;
 }) {
   const isSupa = Boolean(session?.supabase);
@@ -130,18 +132,32 @@ export function SignInModal({
         </label>
 
         {isSupa && (
-          <label className="rr-label">
-            Password
-            <input
-              name="password"
-              type="password"
-              required
-              minLength={6}
-              maxLength={128}
-              autoComplete={authMode === "signup" ? "new-password" : "current-password"}
-              placeholder={authMode === "signup" ? "At least 6 characters" : "Your password"}
-            />
-          </label>
+          <>
+            <label className="rr-label">
+              Password
+              <input
+                name="password"
+                type="password"
+                required
+                minLength={6}
+                maxLength={128}
+                autoComplete={authMode === "signup" ? "new-password" : "current-password"}
+                placeholder={authMode === "signup" ? "At least 6 characters" : "Your password"}
+              />
+            </label>
+            {authMode === "signin" && (
+              <div className="rr-auth-row">
+                <button
+                  type="button"
+                  className="rr-auth-forgot"
+                  disabled={busy}
+                  onClick={onForgotPassword}
+                >
+                  Forgot password?
+                </button>
+              </div>
+            )}
+          </>
         )}
 
         <div hidden={!showProfileFields}>
@@ -212,6 +228,66 @@ export function SignInModal({
             Use another email or resend
           </button>
         )}
+      </form>
+    </>
+  );
+}
+
+export function ResetPasswordModal({
+  busy,
+  onSubmit,
+}: {
+  busy: boolean;
+  onSubmit: (password: string, confirm: string) => void;
+}) {
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    onSubmit(password, confirm);
+  }
+
+  return (
+    <>
+      <h2>Set a new password</h2>
+      <p className="rr-modal-lead">
+        Choose a new password for your RankRush account.
+      </p>
+      <form onSubmit={handleSubmit}>
+        <label className="rr-label">
+          New password
+          <input
+            type="password"
+            required
+            minLength={6}
+            maxLength={128}
+            autoComplete="new-password"
+            placeholder="At least 6 characters"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        </label>
+        <label className="rr-label">
+          Confirm new password
+          <input
+            type="password"
+            required
+            minLength={6}
+            maxLength={128}
+            autoComplete="new-password"
+            placeholder="Re-enter your new password"
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
+          />
+        </label>
+        <button
+          type="submit"
+          className="rr-btn rr-btn-accent rr-btn-wide"
+          disabled={busy}
+        >
+          Save new password
+        </button>
       </form>
     </>
   );

@@ -1,8 +1,8 @@
 "use client";
 import { FormEvent, useState } from "react";
 import {
-  ArrowRight,
   ArrowUpRight,
+  ChevronRight,
   Eye,
   Link2,
   Plus,
@@ -55,6 +55,7 @@ export function LeaderboardView({
   loading,
   tab,
   onTabChange,
+  onOpenTodayPage,
   onQuickList,
   onOpenProduct,
   onShareProduct,
@@ -65,6 +66,7 @@ export function LeaderboardView({
   loading: boolean;
   tab: RankTab;
   onTabChange: (t: RankTab) => void;
+  onOpenTodayPage: () => void;
   onQuickList: (url: string, category: string) => void;
   onOpenProduct: (p: Product) => void;
   onShareProduct: (p: Product) => void;
@@ -112,7 +114,7 @@ export function LeaderboardView({
       if (b.points_week !== a.points_week) return b.points_week - a.points_week;
       return b.published - a.published;
     })
-    .slice(0, 5);
+    .slice(0, 1);
 
   const live = session?.live;
   const stats = [
@@ -519,24 +521,32 @@ export function LeaderboardView({
         <aside className="rr-sidebar" aria-label="Today's ranking and scoring">
           <div className="rr-side-card">
             <div className="rr-side-head">
-              <h2>Today&apos;s ranking</h2>
-              <span className="rr-side-tag">IST</span>
+              <div className="rr-side-title-group">
+                <h2>Today&apos;s ranking</h2>
+                <span className="rr-side-tag">IST</span>
+              </div>
+              <button
+                type="button"
+                className="rr-see-all-link"
+                onClick={onOpenTodayPage}
+              >
+                <span>See all</span>
+                <ChevronRight size={14} aria-hidden="true" />
+              </button>
             </div>
 
             <div className="rr-today-list">
               {!todayRanking.length && (
                 <p className="rr-muted-line">No products ranked today yet.</p>
               )}
-              {todayRanking.map((p, idx) => (
+              {todayRanking.map((p) => (
                 <button
                   key={p.id}
                   type="button"
                   className="rr-today-row"
                   onClick={() => onOpenProduct(p)}
                 >
-                  <span className={`rr-mini-rank ${idx === 0 ? "is-r1" : ""}`}>
-                    {idx + 1}
-                  </span>
+                  <span className="rr-mini-rank is-r1">#1</span>
                   <Logo p={p} size="sm" />
                   <div className="rr-today-info">
                     <strong>{p.name}</strong>
@@ -549,15 +559,6 @@ export function LeaderboardView({
                 </button>
               ))}
             </div>
-
-            <button
-              type="button"
-              className="rr-side-footer-btn"
-              onClick={() => onTabChange("today")}
-            >
-              <span>View full today board</span>
-              <ArrowRight size={14} aria-hidden="true" />
-            </button>
           </div>
 
           {recentEvents.length > 0 && (

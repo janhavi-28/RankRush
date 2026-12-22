@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { Header } from "./components/Header";
 import { LeaderboardView } from "./components/LeaderboardView";
+import { TodayRankingView } from "./components/TodayRankingView";
 import { DashboardView } from "./components/DashboardView";
 import { EditorModal } from "./components/EditorModal";
 import { Logo } from "./components/Logo";
@@ -13,6 +14,7 @@ import {
   AnalyticsModal,
   CustomizeModal,
   ProductDetailModal,
+  ResetPasswordModal,
   RulesList,
   ShareModal,
   SignInModal,
@@ -190,8 +192,22 @@ export default function App() {
   }
 
   useEffect(() => {
+    const hashParams = new URLSearchParams(location.hash.replace(/^#/, ""));
+    const searchParams = new URLSearchParams(location.search);
+    const authError =
+      hashParams.get("error_description") ||
+      searchParams.get("error_description") ||
+      "";
+    const isRecovery =
+      hashParams.get("type") === "recovery" ||
+      searchParams.get("type") === "recovery";
+
     run(async () => {
       let data = await refresh();
+      if (authError) {
+        setErr(authError.replace(/\+/g, " "));
+        history.replaceState(null, "", "/");
+      }
       if (data.supabase && !data.user) {
         const client = await createSupabaseClient(data);
         const exchange = async (accessToken: string) => {
@@ -209,9 +225,21 @@ export default function App() {
         };
         const sess = (await client.auth.getSession()).data.session;
         if (sess?.access_token) {
-          await exchange(sess.access_token);
+          if (isRecovery) {
+            setModal("ResetPassword");
+            setNotice("Enter your new password below.");
+          } else {
+            await exchange(sess.access_token);
+          }
         } else {
           const { data: sub } = client.auth.onAuthStateChange(async (event, nextSess) => {
+            if (event === "PASSWORD_RECOVERY" || (isRecovery && nextSess?.access_token)) {
+              sub.subscription.unsubscribe();
+              setModal("ResetPassword");
+              setNotice("Enter your new password below.");
+              setErr("");
+              return;
+            }
             if ((event === "SIGNED_IN" || event === "INITIAL_SESSION") && nextSess?.access_token) {
               sub.subscription.unsubscribe();
               await exchange(nextSess.access_token);
@@ -219,7 +247,9 @@ export default function App() {
           });
         }
       }
-      if (location.pathname.startsWith("/p/")) {
+      if (location.pathname === "/today") {
+        setPage("Today");
+      } else if (location.pathname.startsWith("/p/")) {
         const params = new URLSearchParams(location.search);
         await openProductById(
           location.pathname.split("/")[2],
@@ -255,6 +285,11 @@ export default function App() {
     }
     setPage(target);
     setErr("");
+    if (target === "Today") {
+      history.replaceState(null, "", "/today");
+    } else if (location.pathname === "/today") {
+      history.replaceState(null, "", "/");
+    }
     run(async () => {
       await refresh();
     });
@@ -319,10 +354,17 @@ export default function App() {
           return;
         }
         const { data: authData, error: problem } = await c.auth.signInWithPassword({
-          email: mail,
+          email: mail.trim(),
           password,
         });
-        if (problem) throw problem;
+        if (problem) {
+          if (problem.message.toLowerCase().includes("invalid login credentials")) {
+            throw Error(
+              "Invalid email or password. If you previously signed in with an email link, click 'Forgot password?' to set a password, or use 'Email me a sign-in link instead'.",
+            );
+          }
+          throw problem;
+        }
         if (!authData.session?.access_token) {
           throw Error("Verify your email first before signing in.");
         }
@@ -348,13 +390,51 @@ export default function App() {
   async function handleMagicLink() {
     await run(async () => {
       if (!session?.supabase) return;
+      if (!mail.trim()) {
+        throw Error("Enter your email address first.");
+      }
       const c = await createSupabaseClient(session);
       const { error: problem } = await c.auth.signInWithOtp({
-        email: mail,
+        email: mail.trim(),
         options: { emailRedirectTo: location.origin },
       });
       if (problem) throw problem;
       setNotice("Check your email for a sign-in link.");
+    });
+  }
+
+  async function handleForgotPassword() {
+    await run(async () => {
+      if (!session?.supabase) return;
+      if (!mail.trim()) {
+        throw Error("Enter your email address first.");
+      }
+      const c = await createSupabaseClient(session);
+      const { error: problem } = await c.auth.resetPasswordForEmail(mail.trim(), {
+        redirectTo: location.origin,
+      });
+      if (problem) throw problem;
+      setNotice("Check your email for a password reset link.");
+    });
+  }
+
+  async function handleResetPassword(password: string, confirm: string) {
+    await run(async () => {
+      if (!session?.supabase) return;
+      if (password !== confirm) {
+        throw Error("Passwords do not match.");
+      }
+      const c = await createSupabaseClient(session);
+      const { error: problem } = await c.auth.updateUser({ password });
+      if (problem) throw problem;
+      const sess = (await c.auth.getSession()).data.session;
+      if (sess?.access_token) {
+        await api("login", { access: sess.access_token });
+        await refresh();
+      }
+      closeModal();
+      setNotice("Password updated. You are now signed in.");
+      history.replaceState(null, "", "/");
     });
   }
 
@@ -464,11 +544,22 @@ export default function App() {
             loading={busy}
             tab={rankTab}
             onTabChange={setRankTab}
+            onOpenTodayPage={() => navigate("Today")}
             onQuickList={(url, category) => openEditor(undefined, url, category)}
             onOpenProduct={handleOpenProduct}
             onShareProduct={handleShareProduct}
             onUpgrade={() => navigate("Rewards")}
             urlInputRef={urlInputRef}
+          />
+        )}
+
+        {page === "Today" && (
+          <TodayRankingView
+            session={session}
+            loading={busy}
+            onBack={() => navigate("Discover")}
+            onOpenProduct={handleOpenProduct}
+            onShareProduct={handleShareProduct}
           />
         )}
 
@@ -921,6 +1012,7 @@ export default function App() {
               busy={busy}
               onSubmit={handleSignIn}
               onMagicLink={handleMagicLink}
+              onForgotPassword={handleForgotPassword}
               onGoogleOAuth={() =>
                 session &&
                 run(async () => {
@@ -932,6 +1024,13 @@ export default function App() {
                   if (problem) throw problem;
                 })
               }
+            />
+          )}
+
+          {modal === "ResetPassword" && (
+            <ResetPasswordModal
+              busy={busy}
+              onSubmit={handleResetPassword}
             />
           )}
 
