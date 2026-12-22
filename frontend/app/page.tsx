@@ -57,6 +57,7 @@ export default function App() {
   const [mail, setMail] = useState("");
   const [nextTarget, setNextTarget] = useState("");
   const [codeMode, setCodeMode] = useState(false);
+  const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
   const [copied, setCopied] = useState("");
 
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -260,23 +261,74 @@ export default function App() {
     window.scrollTo(0, 0);
   }
 
+  async function completeLoginRedirect() {
+    const target = nextTarget;
+    if (target === "Product" && selected) {
+      setModal("Product");
+      setNotice("");
+      setCodeMode(false);
+      setNextTarget("");
+      return;
+    }
+    if (target === "List") {
+      setErr("");
+      setNotice("");
+      setCodeMode(false);
+      setNextTarget("");
+      setEditing(undefined);
+      setModal("List");
+      return;
+    }
+    closeModal();
+    setPage(target || "Discover");
+  }
+
   async function handleSignIn(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fields = Object.fromEntries(new FormData(e.currentTarget));
     await run(async () => {
       if (!session) return;
       if (session.supabase) {
-        localStorage.setItem(
-          "rr-profile",
-          JSON.stringify({ name: fields.name, role: fields.role }),
-        );
         const c = await createSupabaseClient(session);
-        const { error: problem } = await c.auth.signInWithOtp({
+        const password = String(fields.password || "");
+        if (authMode === "signup") {
+          localStorage.setItem(
+            "rr-profile",
+            JSON.stringify({ name: fields.name, role: fields.role }),
+          );
+          const { data: authData, error: problem } = await c.auth.signUp({
+            email: mail,
+            password,
+            options: { emailRedirectTo: location.origin },
+          });
+          if (problem) throw problem;
+          if (authData.session?.access_token) {
+            await api("login", {
+              access: authData.session.access_token,
+              name: fields.name,
+              role: fields.role,
+            });
+            localStorage.removeItem("rr-profile");
+            await refresh();
+            await completeLoginRedirect();
+            return;
+          }
+          setNotice(
+            "Check your email to verify your account, then sign in with your password.",
+          );
+          return;
+        }
+        const { data: authData, error: problem } = await c.auth.signInWithPassword({
           email: mail,
-          options: { emailRedirectTo: location.origin },
+          password,
         });
         if (problem) throw problem;
-        setNotice("Check your email for a sign-in link.");
+        if (!authData.session?.access_token) {
+          throw Error("Verify your email first before signing in.");
+        }
+        await api("login", { access: authData.session.access_token });
+        await refresh();
+        await completeLoginRedirect();
         return;
       }
       if (!codeMode) {
@@ -289,25 +341,20 @@ export default function App() {
       }
       await api("login", { ...fields, email: mail });
       await refresh();
-      const target = nextTarget;
-      if (target === "Product" && selected) {
-        setModal("Product");
-        setNotice("");
-        setCodeMode(false);
-        setNextTarget("");
-        return;
-      }
-      if (target === "List") {
-        setErr("");
-        setNotice("");
-        setCodeMode(false);
-        setNextTarget("");
-        setEditing(undefined);
-        setModal("List");
-        return;
-      }
-      closeModal();
-      setPage(target || "Discover");
+      await completeLoginRedirect();
+    });
+  }
+
+  async function handleMagicLink() {
+    await run(async () => {
+      if (!session?.supabase) return;
+      const c = await createSupabaseClient(session);
+      const { error: problem } = await c.auth.signInWithOtp({
+        email: mail,
+        options: { emailRedirectTo: location.origin },
+      });
+      if (problem) throw problem;
+      setNotice("Check your email for a sign-in link.");
     });
   }
 
@@ -774,8 +821,15 @@ export default function App() {
                 setCodeMode(false);
                 setNotice("");
               }}
+              authMode={authMode}
+              onAuthModeChange={(m) => {
+                setAuthMode(m);
+                setErr("");
+                setNotice("");
+              }}
               busy={busy}
               onSubmit={handleSignIn}
+              onMagicLink={handleMagicLink}
               onGoogleOAuth={() =>
                 session &&
                 run(async () => {

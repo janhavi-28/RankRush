@@ -50,8 +50,11 @@ export function SignInModal({
   onEmailChange,
   codeMode,
   onResetCode,
+  authMode,
+  onAuthModeChange,
   busy,
   onSubmit,
+  onMagicLink,
   onGoogleOAuth,
 }: {
   session: Session | null;
@@ -59,25 +62,58 @@ export function SignInModal({
   onEmailChange: (v: string) => void;
   codeMode: boolean;
   onResetCode: () => void;
+  authMode: "signin" | "signup";
+  onAuthModeChange: (mode: "signin" | "signup") => void;
   busy: boolean;
   onSubmit: (e: FormEvent<HTMLFormElement>) => void;
+  onMagicLink: () => void;
   onGoogleOAuth: () => void;
 }) {
+  const isSupa = Boolean(session?.supabase);
+  const showProfileFields = isSupa ? authMode === "signup" : !codeMode;
+
   return (
     <>
-      <h2>Join RankRush</h2>
+      <h2>{isSupa && authMode === "signin" ? "Sign in to RankRush" : "Join RankRush"}</h2>
       <p className="rr-modal-lead">
-        Sign in or create a free account to launch products and track referrals.
+        {isSupa
+          ? authMode === "signup"
+            ? "Create an account. We will send a one-time verification link to your email."
+            : "Sign in with your email and password."
+          : "Sign in or create a free account to launch products and track referrals."}
       </p>
 
-      {session?.supabase && (
-        <button
-          type="button"
-          className="rr-btn rr-btn-outline rr-btn-wide rr-mb"
-          onClick={onGoogleOAuth}
-        >
-          Continue with Google
-        </button>
+      {isSupa && (
+        <>
+          <div className="rr-tab-group rr-mb" role="tablist" aria-label="Authentication mode">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={authMode === "signin"}
+              className={`rr-tab-btn ${authMode === "signin" ? "is-active" : ""}`}
+              onClick={() => onAuthModeChange("signin")}
+            >
+              Sign in
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={authMode === "signup"}
+              className={`rr-tab-btn ${authMode === "signup" ? "is-active" : ""}`}
+              onClick={() => onAuthModeChange("signup")}
+            >
+              Create account
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className="rr-btn rr-btn-outline rr-btn-wide rr-mb"
+            onClick={onGoogleOAuth}
+          >
+            Continue with Google
+          </button>
+        </>
       )}
 
       <form onSubmit={onSubmit}>
@@ -93,7 +129,22 @@ export function SignInModal({
           />
         </label>
 
-        <div hidden={codeMode}>
+        {isSupa && (
+          <label className="rr-label">
+            Password
+            <input
+              name="password"
+              type="password"
+              required
+              minLength={6}
+              maxLength={128}
+              autoComplete={authMode === "signup" ? "new-password" : "current-password"}
+              placeholder={authMode === "signup" ? "At least 6 characters" : "Your password"}
+            />
+          </label>
+        )}
+
+        <div hidden={!showProfileFields}>
           <label className="rr-label">
             Display name for new accounts
             <input name="name" maxLength={45} placeholder="Your name" />
@@ -128,12 +179,25 @@ export function SignInModal({
         >
           {codeMode
             ? "Sign in"
-            : session?.supabase
-              ? "Email me a sign-in link"
+            : isSupa
+              ? authMode === "signup"
+                ? "Create account & send verification link"
+                : "Sign in"
               : "Get local sign-in code"}
         </button>
 
-        {!session?.supabase && !codeMode && (
+        {isSupa && (
+          <button
+            type="button"
+            className="rr-btn rr-btn-ghost rr-btn-wide rr-mt-sm"
+            disabled={busy || !email}
+            onClick={onMagicLink}
+          >
+            Email me a sign-in link instead
+          </button>
+        )}
+
+        {!isSupa && !codeMode && (
           <small className="rr-field-help">
             Local mode: check the server terminal for your 6-digit login code.
           </small>
