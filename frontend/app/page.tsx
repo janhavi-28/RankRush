@@ -694,14 +694,37 @@ export default function App() {
                   >
                     {plan?.payment_configured
                       ? `Upgrade to Paid Premium — $${priceUsd}/mo`
-                      : `Paid Premium ($${priceUsd}/mo) — Add Razorpay keys to enable checkout`}
+                      : `Paid Premium ($${priceUsd}/mo) — Razorpay off`}
                   </button>
                   {!plan?.payment_configured && (
-                    <p className="rr-alert rr-alert-note rr-mt-sm">
-                      Add <code>RAZORPAY_KEY_ID</code> and <code>RAZORPAY_KEY_SECRET</code> to
-                      environment variables to enable live Razorpay checkout. Admins can also
-                      grant Paid Premium from the Admin tab.
-                    </p>
+                    <form
+                      className="rr-copy-bar rr-mt-sm"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const code = String(new FormData(e.currentTarget).get("code") || "");
+                        if (!user) {
+                          openLogin("Rewards");
+                          return;
+                        }
+                        run(async () => {
+                          await api("billing/redeem", { code });
+                          await refresh();
+                          setNotice("Paid Premium activated for 30 days.");
+                        });
+                      }}
+                    >
+                      <input
+                        name="code"
+                        required
+                        minLength={3}
+                        maxLength={64}
+                        placeholder="Enter test / promo code (set PREMIUM_TEST_CODE in env)"
+                        aria-label="Premium access code"
+                      />
+                      <button type="submit" className="rr-btn rr-btn-outline rr-btn-sm" disabled={busy}>
+                        Activate Premium
+                      </button>
+                    </form>
                   )}
                 </div>
               )}

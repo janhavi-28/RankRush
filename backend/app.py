@@ -1580,6 +1580,21 @@ async def razorpay_webhook(req: Request):
     return {"ok": True}
 
 
+class RedeemCodePayload(Data):
+    code: str = Field(min_length=3, max_length=64)
+
+
+@app.post("/api/billing/redeem")
+def redeem_premium_code(data: RedeemCodePayload, req: Request):
+    expected = os.getenv("PREMIUM_TEST_CODE", "").strip()
+    require(expected, "Access code redemption is not enabled.", 403)
+    require(hmac.compare_digest(data.code.strip(), expected), "Invalid access code.", 403)
+    with transaction() as db:
+        uid = user(db, req)["id"]
+        exp = activate_premium_for_user(db, uid, 30)
+        return {"ok": True, "expires": exp}
+
+
 @app.post("/api/premium/preview/{pid}")
 def set_preview_settings(pid: str, data: PreviewPayload, req: Request):
     with transaction() as db:

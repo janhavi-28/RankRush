@@ -369,3 +369,10 @@ class Journey(unittest.TestCase):
         html_page = founder.get("/p/" + p1).text
         self.assertIn("RailApp Pro", html_page)
         self.assertNotIn("RailApp Pro • RankRush", html_page)
+
+        # Env-configured test/promo code redemption
+        tester = self.login(self.client(), "codetester")
+        with patch.dict("os.environ", {"PREMIUM_TEST_CODE": "RANK-TEST-30"}):
+            self.post(tester, "billing/redeem", {"code": "WRONG"}, 403)
+            self.post(tester, "billing/redeem", {"code": "RANK-TEST-30"})
+            self.assertTrue(self.state(tester)["plan"]["is_premium"])
