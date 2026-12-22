@@ -107,7 +107,7 @@ export function DashboardView({
           <p>
             Free accounts can publish up to {freeLimit} active products. Upgrade
             to Premium anytime for unlimited listings, watermark removal, and
-            custom domains.
+            full social preview editing.
           </p>
           <button
             type="button"
@@ -287,7 +287,7 @@ export function DashboardView({
                     <div className="rr-premium-upsell">
                       <p className="rr-muted-line">
                         Paid Premium (${priceUsd}/mo) unlocks watermark removal,
-                        verified custom domains, full social preview editing,
+                        full social preview editing,
                         left &amp; right homepage showcase placement, always-on
                         analytics, and unlimited product listings.
                       </p>
@@ -302,54 +302,9 @@ export function DashboardView({
                     </div>
                   ) : (
                     <>
-                      <div className="rr-two-col">
-                        <form
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            const domain = String(
-                              new FormData(e.currentTarget).get("domain") || "",
-                            );
-                            onSaveDomain(p.id, domain);
-                          }}
-                        >
-                          <label className="rr-label">
-                            Custom domain
-                            <input
-                              name="domain"
-                              placeholder="app.yourdomain.com"
-                              defaultValue={p.custom_domain_info?.domain || ""}
-                            />
-                          </label>
-                          {p.custom_domain_info && (
-                            <small className="rr-field-help">
-                              TXT: {p.custom_domain_info.token} ·{" "}
-                              {p.custom_domain_info.verified ? "Verified" : "Pending DNS"}
-                            </small>
-                          )}
-                          <div className="rr-btn-row">
-                            <button
-                              type="submit"
-                              className="rr-btn rr-btn-outline rr-btn-xs"
-                              disabled={busy}
-                            >
-                              Save domain
-                            </button>
-                            {p.custom_domain_info && !p.custom_domain_info.verified && (
-                              <button
-                                type="button"
-                                className="rr-btn rr-btn-soft rr-btn-xs"
-                                disabled={busy}
-                                onClick={() => onVerifyDomain(p.id)}
-                              >
-                                Verify DNS
-                              </button>
-                            )}
-                          </div>
-                        </form>
-
-                        <form
-                          onSubmit={(e) => {
-                            e.preventDefault();
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
                             const fd = new FormData(e.currentTarget);
                             onSavePreview(
                               p.id,
@@ -409,7 +364,6 @@ export function DashboardView({
                             Save preview style
                           </button>
                         </form>
-                      </div>
 
                       <div className="rr-live-preview-wrap rr-mt">
                         <small className="rr-field-help">Live social preview image</small>

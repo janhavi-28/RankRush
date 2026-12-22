@@ -304,6 +304,7 @@ export default function App() {
     }
     setPage(target);
     setErr("");
+    setNotice("");
     if (target === "Today") {
       history.replaceState(null, "", "/today");
     } else if (location.pathname === "/today") {
@@ -527,7 +528,6 @@ export default function App() {
     ["Earn and redeem points", "Yes", "Yes"],
     ["Weekly leaderboard", "Yes (referral-only)", "Yes (referral-only)"],
     ["Website watermark", "Visible", "Removed"],
-    ["Custom domain + DNS verify", "No", "Yes"],
     ["Custom social preview", "Limited", "Full"],
     ["Advanced analytics", "Via 50 points (2 days)", "Included"],
   ];
@@ -1079,7 +1079,7 @@ export default function App() {
               <p className="rr-modal-lead">
                 RankRush replaces paid bidding with verified referral
                 engagement. Free accounts can publish up to 2 products; Paid
-                Premium removes watermarks and unlocks custom domains.
+                Premium removes watermarks and unlocks homepage showcase rails.
               </p>
               <RulesList />
               <p className="rr-alert rr-alert-note rr-mt">
