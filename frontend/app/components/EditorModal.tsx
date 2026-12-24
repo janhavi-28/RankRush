@@ -40,7 +40,9 @@ export function EditorModal({
     (initial?.preview_settings?.accent || "#b64500").toLowerCase(),
   );
   const [showWm, setShowWm] = useState(
-    initial?.preview_settings ? Boolean(initial.preview_settings.show_watermark) : true,
+    initial?.preview_settings
+      ? Boolean(initial.preview_settings.show_watermark)
+      : !isPremium,
   );
   const [error, setError] = useState("");
   const [fetching, setFetching] = useState(false);

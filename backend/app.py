@@ -1686,10 +1686,11 @@ def render_product_html(pid: str, req: Request):
         ps = db.one("SELECT show_watermark FROM preview_settings WHERE product=?", pid) if plan["is_premium"] else None
     raw_title = (ov["title"] if (ov and ov["title"]) else p["name"])
     raw_desc = (ov["tagline"] if (ov and ov["tagline"]) else p["tagline"])
-    show_wm = not (plan["is_premium"] and ps and not ps["show_watermark"])
+    show_wm = False if (plan["is_premium"] and not ps) else not (plan["is_premium"] and ps and not ps["show_watermark"])
     title = html.escape(raw_title + (" • RankRush" if show_wm else ""))
     desc = html.escape(raw_desc)
-    img_url = f"{ORIGIN}/preview/{pid}.jpg"
+    img_ver = f"{1 if show_wm else 0}-{len(raw_title)}-{len(raw_desc)}"
+    img_url = f"{ORIGIN}/preview/{pid}.jpg?v={img_ver}"
     page_url = f"{ORIGIN}/p/{pid}"
     tags = (
         f'<meta property="og:type" content="website"/>'
@@ -1741,6 +1742,7 @@ def product_page(pid: str, req: Request):
 @app.get("/preview/{pid}.jpg")
 def branded(pid: str):
     import base64
+    import textwrap
     from io import BytesIO
     from PIL import Image, ImageDraw, ImageFont
 
@@ -1749,32 +1751,51 @@ def branded(pid: str):
         plan = get_plan(db, p["owner"])
         ps = db.one("SELECT bg,accent,show_watermark FROM preview_settings WHERE product=?", pid)
         ov = db.one("SELECT title,tagline FROM preview_overrides WHERE product=?", pid) if plan["is_premium"] else None
-    show_wm = not (plan["is_premium"] and ps and not ps["show_watermark"])
+    show_wm = False if (plan["is_premium"] and not ps) else not (plan["is_premium"] and ps and not ps["show_watermark"])
     disp_name = (ov["title"] if (ov and ov["title"]) else p["name"])
     disp_tag = (ov["tagline"] if (ov and ov["tagline"]) else p["tagline"])
-    # For Paid Premium with watermark removed, custom colors, or text overrides, render server-side.
-    if plan["is_premium"] and (ps or ov):
-        bg_hex = ps["bg"] if (ps and HEX_RE.fullmatch(ps["bg"])) else "#faf8f5"
-        accent_hex = ps["accent"] if (ps and HEX_RE.fullmatch(ps["accent"])) else "#ea580c"
+    # For Paid Premium, always render server-side with wrapped text and clean layout.
+    if plan["is_premium"]:
+        bg_hex = ps["bg"] if (ps and HEX_RE.fullmatch(ps["bg"])) else "#fafaf8"
+        accent_hex = ps["accent"] if (ps and HEX_RE.fullmatch(ps["accent"])) else "#b64500"
+        hex_clean = bg_hex.lstrip("#")
+        lum = (
+            int(hex_clean[0:2], 16) * 299
+            + int(hex_clean[2:4], 16) * 587
+            + int(hex_clean[4:6], 16) * 114
+        ) / 1000
+        fg_title = "#17150f" if lum > 155 else "#ffffff"
+        fg_desc = "#5c584d" if lum > 155 else "#cbd5e1"
         try:
             canvas = Image.new("RGB", (1200, 630), bg_hex)
             draw = ImageDraw.Draw(canvas)
+            draw.rectangle([0, 0, 1200, 10], fill=accent_hex)
             logo_bytes = base64.b64decode(p["logo"].split(",")[1])
             shot_bytes = base64.b64decode(p["shot"].split(",")[1])
             with Image.open(BytesIO(logo_bytes)) as lg:
                 lg = lg.convert("RGB")
-                lg.thumbnail((96, 96))
-                canvas.paste(lg, (54, 60))
+                lg.thumbnail((88, 88))
+                canvas.paste(lg, (60, 64))
             with Image.open(BytesIO(shot_bytes)) as sh:
                 sh = sh.convert("RGB")
-                sh.thumbnail((570, 510))
-                canvas.paste(sh, (860 - sh.width // 2, 315 - sh.height // 2))
-            font_lg = ImageFont.load_default(size=46)
-            font_md = ImageFont.load_default(size=26)
-            draw.text((54, 195), disp_name[:32], fill="#171512", font=font_lg)
-            draw.text((54, 270), disp_tag[:60], fill="#44403c", font=font_md)
+                sh.thumbnail((520, 480))
+                canvas.paste(sh, (890 - sh.width // 2, 320 - sh.height // 2))
+            font_lg = ImageFont.load_default(size=44)
+            font_md = ImageFont.load_default(size=24)
+            title_lines = textwrap.wrap(disp_name, width=20)[:2]
+            ty = 185
+            for line in title_lines:
+                draw.text((60, ty), line, fill=fg_title, font=font_lg)
+                ty += 54
+            tag_lines = textwrap.wrap(disp_tag, width=32)[:4]
+            dy = ty + 16
+            for i, line in enumerate(tag_lines):
+                if i == 3 and len(" ".join(tag_lines)) < len(disp_tag):
+                    line = line.rstrip(" .") + "..."
+                draw.text((60, dy), line, fill=fg_desc, font=font_md)
+                dy += 34
             if show_wm:
-                draw.text((54, 540), "RankRush", fill=accent_hex, font=font_md)
+                draw.text((60, 548), "RankRush", fill=accent_hex, font=font_md)
             out = BytesIO()
             canvas.save(out, "JPEG", quality=84, optimize=True)
             return Response(
