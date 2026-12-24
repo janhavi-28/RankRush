@@ -1739,13 +1739,14 @@ def render_product_html(pid: str, req: Request, ref_code: str = "", ref_src: str
         p = live(db, pid)
         plan = get_plan(db, p["owner"])
         ov = db.one("SELECT title,tagline FROM preview_overrides WHERE product=?", pid) if plan["is_premium"] else None
-        ps = db.one("SELECT show_watermark FROM preview_settings WHERE product=?", pid) if plan["is_premium"] else None
+        ps = db.one("SELECT bg,accent,show_watermark,updated FROM preview_settings WHERE product=?", pid) if plan["is_premium"] else None
     raw_title = (ov["title"] if (ov and ov["title"]) else p["name"])
     raw_desc = (ov["tagline"] if (ov and ov["tagline"]) else p["tagline"])
     show_wm = False if (plan["is_premium"] and not ps) else not (plan["is_premium"] and ps and not ps["show_watermark"])
     title = html.escape(raw_title + (" • RankRush" if show_wm else ""))
     desc = html.escape(raw_desc)
-    img_ver = f"{1 if show_wm else 0}-{len(raw_title)}-{len(raw_desc)}"
+    ver_src = f"{ps['bg'] if ps else ''}:{ps['accent'] if ps else ''}:{ps['updated'] if ps else 0}:{1 if show_wm else 0}:{raw_title}:{raw_desc}"
+    img_ver = hashlib.sha1(ver_src.encode("utf8")).hexdigest()[:10]
     img_url = f"{ORIGIN}/preview/{pid}.jpg?v={img_ver}"
     page_url = f"{ORIGIN}/r/{html.escape(ref_code)}" if ref_code else f"{ORIGIN}/p/{pid}"
     meta_extra = (
@@ -1879,7 +1880,7 @@ def branded(pid: str):
             return Response(
                 out.getvalue(),
                 media_type="image/jpeg",
-                headers={"Cache-Control": "public, max-age=3600"},
+                headers={"Cache-Control": "public, max-age=60"},
             )
         except Exception:
             pass
