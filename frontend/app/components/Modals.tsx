@@ -310,12 +310,17 @@ export function ShareModal({
       ownerProduct.links.find((l) => l.channel === "generic")?.code ||
       ownerProduct.links[0]?.code ||
       "";
+    const pv = ownerProduct.preview_settings?.updated
+      ? `?v=${String(ownerProduct.preview_settings.updated).slice(-4)}`
+      : "";
     const singleUrl = primaryCode
-      ? `${location.origin}/r/${primaryCode}`
-      : `${location.origin}/p/${ownerProduct.id}`;
+      ? `${location.origin}/r/${primaryCode}${pv}`
+      : `${location.origin}/p/${ownerProduct.id}${pv}`;
     const channelUrl = (ch: string) => {
       const found = ownerProduct.links.find((l) => l.channel === ch)?.code;
-      return found ? `${location.origin}/r/${found}` : `${singleUrl}${singleUrl.includes("?") ? "&" : "?"}src=${ch}`;
+      return found
+        ? `${location.origin}/r/${found}${pv}`
+        : `${singleUrl}${singleUrl.includes("?") ? "&" : "?"}src=${ch}`;
     };
     const text = encodeURIComponent(`Check out ${ownerProduct.name}`);
     const socials = [

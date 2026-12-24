@@ -144,9 +144,12 @@ function ProductDashboardDetail({
     p.links.find((l) => l.channel === "generic")?.code ||
     p.links[0]?.code ||
     "";
+  const pv = p.preview_settings?.updated
+    ? `?v=${String(p.preview_settings.updated).slice(-4)}`
+    : "";
   const singleUrl = primaryCode
-    ? `${location.origin}/r/${primaryCode}`
-    : `${location.origin}/p/${p.id}`;
+    ? `${location.origin}/r/${primaryCode}${pv}`
+    : `${location.origin}/p/${p.id}${pv}`;
   const customActive = Boolean(
     p.customization_until && p.customization_until * 1000 > Date.now(),
   );

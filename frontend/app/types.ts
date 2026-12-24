@@ -47,6 +47,7 @@ export type PreviewSettings = {
   show_watermark: number | boolean;
   title?: string;
   tagline?: string;
+  updated?: number;
 };
 
 export type PremiumSpot = {
