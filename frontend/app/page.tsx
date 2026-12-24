@@ -270,6 +270,16 @@ export default function App() {
       }
       if (location.pathname === "/today") {
         setPage("Today");
+      } else if (location.pathname === "/dashboard") {
+        if (data.user) {
+          setPage("Dashboard");
+        } else {
+          setNextTarget("Dashboard");
+          setModal("Sign in");
+          setCodeMode(false);
+          setNotice("");
+          setErr("");
+        }
       } else if (location.pathname.startsWith("/r/")) {
         const metaPid = document.querySelector('meta[name="rr-pid"]')?.getAttribute("content") || "";
         const metaRef = document.querySelector('meta[name="rr-ref"]')?.getAttribute("content") || "";
@@ -316,7 +326,9 @@ export default function App() {
     setNotice("");
     if (target === "Today") {
       history.replaceState(null, "", "/today");
-    } else if (location.pathname === "/today") {
+    } else if (target === "Dashboard") {
+      history.replaceState(null, "", "/dashboard");
+    } else if (location.pathname === "/today" || location.pathname === "/dashboard") {
       history.replaceState(null, "", "/");
     }
     run(async () => {

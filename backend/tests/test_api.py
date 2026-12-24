@@ -377,6 +377,7 @@ class Journey(unittest.TestCase):
             self.post(tester, "billing/redeem", {"code": "RANK-TEST-30"})
             self.assertTrue(self.state(tester)["plan"]["is_premium"])
         self.assertEqual(founder.get("/today").status_code, 200)
+        self.assertEqual(founder.get("/dashboard").status_code, 200)
         x_code = next(l["code"] for l in self.state(founder)["mine"][0]["links"] if l["channel"] == "x")
         short_resp = founder.get("/r/" + x_code)
         self.assertEqual(short_resp.status_code, 200)

@@ -1798,6 +1798,11 @@ def today_page():
     return HTMLResponse((OUT / "index.html").read_text(encoding="utf8"))
 
 
+@app.get("/dashboard", response_class=HTMLResponse)
+def dashboard_page():
+    return HTMLResponse((OUT / "index.html").read_text(encoding="utf8"))
+
+
 @app.get("/p/{pid}", response_class=HTMLResponse)
 def product_page(pid: str, req: Request):
     return render_product_html(pid, req)

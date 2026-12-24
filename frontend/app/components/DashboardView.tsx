@@ -671,7 +671,13 @@ export function DashboardView({
   onUpgrade: () => void;
   onNavigate: (page: string) => void;
 }) {
-  const [selectedId, setSelectedId] = useState<string>("");
+  const [selectedId, setSelectedId] = useState<string>(() => {
+    try {
+      return new URLSearchParams(location.search).get("product") || "";
+    } catch {
+      return "";
+    }
+  });
   const stats = session.stats;
   const plan = session.plan;
   const isPremium = Boolean(plan?.is_premium);
@@ -689,7 +695,10 @@ export function DashboardView({
         session={session}
         copied={copied}
         busy={busy}
-        onBack={() => setSelectedId("")}
+        onBack={() => {
+          setSelectedId("");
+          history.replaceState(null, "", "/dashboard");
+        }}
         onCopy={onCopy}
         onAdd={onAdd}
         onShare={onShare}
@@ -804,7 +813,10 @@ export function DashboardView({
                       <button
                         type="button"
                         className="rr-btn rr-btn-accent rr-btn-sm"
-                        onClick={() => setSelectedId(p.id)}
+                        onClick={() => {
+                          setSelectedId(p.id);
+                          history.replaceState(null, "", `/dashboard?product=${encodeURIComponent(p.id)}`);
+                        }}
                       >
                         View
                       </button>
