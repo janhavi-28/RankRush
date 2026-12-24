@@ -781,10 +781,66 @@ def state(req: Request, resp: Response):
                 ps = preview_map.get(pid)
                 ov = db.one("SELECT title,tagline FROM preview_overrides WHERE product=?", pid)
                 item["preview_settings"] = {
-                    **(dict(ps) if ps else {"bg": "#faf8f5", "accent": "#ea580c", "show_watermark": 1}),
+                    **(
+                        dict(ps)
+                        if ps
+                        else {
+                            "bg": "#fafaf8",
+                            "accent": "#b64500",
+                            "show_watermark": 0 if plan_raw["is_premium"] else 1,
+                        }
+                    ),
                     "title": ov["title"] if ov else "",
                     "tagline": ov["tagline"] if ov else "",
                 }
+                # Real timestamped series (24 hourly + 7 daily buckets in IST)
+                ist_now = datetime.fromtimestamp(ts_now, IST)
+                cur_hour_start = int(ist_now.replace(minute=0, second=0, microsecond=0).timestamp())
+                cur_day_start = int(ist_now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
+                h_labels = [
+                    datetime.fromtimestamp(cur_hour_start - (23 - i) * 3600, IST).strftime("%I %p").lstrip("0")
+                    for i in range(24)
+                ]
+                d_labels = [
+                    datetime.fromtimestamp(cur_day_start - (6 - i) * 86400, IST).strftime("%b %d")
+                    for i in range(7)
+                ]
+                s24 = {"labels": h_labels, "visit": [0] * 24, "open": [0] * 24, "out": [0] * 24, "points": [0] * 24}
+                s7 = {"labels": d_labels, "visit": [0] * 7, "open": [0] * 7, "out": [0] * 7, "points": [0] * 7}
+                act_rows = db.all(
+                    "SELECT kind, ts FROM activity WHERE product=? AND ts>=?",
+                    pid,
+                    cur_day_start - 6 * 86400,
+                )
+                for ar in act_rows:
+                    kind = ar["kind"]
+                    if kind not in ("visit", "open", "out"):
+                        continue
+                    ats = int(ar["ts"])
+                    h_idx = 23 - int((cur_hour_start - ((ats // 3600) * 3600)) // 3600) if ats >= cur_hour_start - 23 * 3600 else -1
+                    if 0 <= h_idx < 24:
+                        s24[kind][h_idx] += 1
+                    ist_day = int(datetime.fromtimestamp(ats, IST).replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
+                    d_idx = 6 - int((cur_day_start - ist_day) // 86400)
+                    if 0 <= d_idx < 7:
+                        s7[kind][d_idx] += 1
+                led_rows = db.all(
+                    "SELECT amount, ts FROM ledger WHERE product=? AND amount>0 AND ts>=?",
+                    pid,
+                    cur_day_start - 6 * 86400,
+                )
+                for lr in led_rows:
+                    lts = int(lr["ts"])
+                    amt = int(lr["amount"])
+                    h_idx = 23 - int((cur_hour_start - ((lts // 3600) * 3600)) // 3600) if lts >= cur_hour_start - 23 * 3600 else -1
+                    if 0 <= h_idx < 24:
+                        s24["points"][h_idx] += amt
+                    ist_day = int(datetime.fromtimestamp(lts, IST).replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
+                    d_idx = 6 - int((cur_day_start - ist_day) // 86400)
+                    if 0 <= d_idx < 7:
+                        s7["points"][d_idx] += amt
+                item["series_24h"] = s24
+                item["series_7d"] = s7
                 item["analytics_active"] = an_status["active"]
                 if an_status["active"]:
                     item["sources"] = db.all(

@@ -118,6 +118,14 @@ export type Product = {
   show_watermark?: boolean;
 };
 
+export type TimeSeries = {
+  labels: string[];
+  visit: number[];
+  open: number[];
+  out: number[];
+  points: number[];
+};
+
 export type Full = Product & {
   url: string;
   description: string;
@@ -130,6 +138,8 @@ export type Full = Product & {
   links: { code: string; channel: string }[];
   primary_code?: string;
   metrics: { kind: string; n: number }[];
+  series_24h?: TimeSeries;
+  series_7d?: TimeSeries;
   sources?: { channel: string; n: number }[];
   reviews: { name: string; body: string; rating: number }[];
   customization_until?: number;

@@ -3233,3 +3233,10 @@ body:has(dialog[open]) {
     grid-template-columns: repeat(5, 28px);
   }
 }
+
+.rr-overview-footer-note {
+  margin-top: auto;
+  padding: 12px 0 14px;
+  font-size: 12px;
+  color: var(--ink-secondary);
+}

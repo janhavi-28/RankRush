@@ -40,23 +40,26 @@ const CHANNEL_COLORS: Record<string, string> = {
 
 function Sparkline({
   values,
+  labels,
   color,
 }: {
   values: number[];
+  labels?: string[];
   color: string;
 }) {
-  const data = values.length >= 2 ? values : [0, values[0] || 0];
-  const min = Math.min(...data);
+  const data = values.length >= 2 ? values : [0, 0];
   const max = Math.max(...data);
-  const span = max - min || 1;
   const w = 260;
-  const h = 44;
-  const padTop = 6;
-  const padBottom = 3;
+  const h = 46;
+  const padTop = 8;
+  const padBottom = 4;
   const pts = data.map((v, i) => {
     const x = (i / (data.length - 1)) * w;
-    const y = h - padBottom - ((v - min) / span) * (h - padTop - padBottom);
-    return [x, y] as const;
+    const y =
+      max <= 0
+        ? h - padBottom
+        : h - padBottom - (v / max) * (h - padTop - padBottom);
+    return [x, y, v, labels?.[i] || ""] as const;
   });
   const line = pts
     .map(([x, y], i) => `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`)
@@ -70,7 +73,7 @@ function Sparkline({
       preserveAspectRatio="none"
       aria-hidden="true"
     >
-      <path d={area} fill={color} fillOpacity="0.1" />
+      {max > 0 && <path d={area} fill={color} fillOpacity="0.12" />}
       <path
         d={line}
         fill="none"
@@ -79,21 +82,16 @@ function Sparkline({
         strokeLinecap="round"
         strokeLinejoin="round"
       />
+      {max > 0 &&
+        pts.map(([x, y, v, lbl], i) =>
+          v > 0 ? (
+            <circle key={i} cx={x} cy={y} r="3" fill={color}>
+              <title>{lbl ? `${lbl}: ${v}` : String(v)}</title>
+            </circle>
+          ) : null,
+        )}
     </svg>
   );
-}
-
-function buildTrend(total: number): number[] {
-  if (total <= 0) return [0, 0, 0, 0, 0, 0, 0];
-  return [
-    0,
-    0,
-    Math.floor(total * 0.2),
-    Math.floor(total * 0.4),
-    Math.floor(total * 0.65),
-    Math.floor(total * 0.85),
-    total,
-  ];
 }
 
 function ProductDashboardDetail({
@@ -179,42 +177,52 @@ function ProductDashboardDetail({
     Boolean(p.preview_settings?.show_watermark),
   );
 
+  const [range, setRange] = useState<"24h" | "7d">("24h");
+  const activeSeries = range === "24h" ? p.series_24h : p.series_7d;
+  const emptyLen = range === "24h" ? 24 : 7;
+  const labels = activeSeries?.labels || [];
+  const visitSeries = activeSeries?.visit || Array(emptyLen).fill(0);
+  const openSeries = activeSeries?.open || Array(emptyLen).fill(0);
+  const outSeries = activeSeries?.out || Array(emptyLen).fill(0);
+  const pointsSeries = activeSeries?.points || Array(emptyLen).fill(0);
+
+  const rangeText = range === "24h" ? "last 24 hours (hourly)" : "last 7 days (daily)";
   const kpis = [
     {
       id: "visitors",
       label: "Unique Visitors",
       value: formatNumber(visitors),
-      sub: `For ${p.name}`,
+      sub: `All-time · Graph: ${rangeText}`,
       icon: Eye,
       color: "#16a34a",
-      series: buildTrend(visitors),
+      series: visitSeries as number[] | null,
     },
     {
       id: "opens",
       label: "Link Clicks",
       value: formatNumber(opens),
-      sub: "Referral link opens",
+      sub: `All-time · Graph: ${rangeText}`,
       icon: MousePointerClick,
       color: "#2563eb",
-      series: buildTrend(opens),
+      series: openSeries as number[] | null,
     },
     {
       id: "clicks",
       label: "Website Clicks",
       value: formatNumber(clicks),
-      sub: "Outbound site visits",
+      sub: `All-time · Graph: ${rangeText}`,
       icon: ArrowUpRight,
       color: "#b64500",
-      series: buildTrend(clicks),
+      series: outSeries as number[] | null,
     },
     {
       id: "weekly",
       label: "Weekly Points",
       value: formatNumber(weeklyPts),
-      sub: "This week on leaderboard",
+      sub: `This week · Graph: ${rangeText}`,
       icon: TrendingUp,
       color: "#4f46e5",
-      series: buildTrend(weeklyPts),
+      series: pointsSeries as number[] | null,
     },
     {
       id: "rank",
@@ -228,7 +236,7 @@ function ProductDashboardDetail({
             : "Not ranked yet",
       icon: Trophy,
       color: "#d97706",
-      series: rankNum ? buildTrend(Math.max(1, 10 - rankNum)) : [0, 0],
+      series: null,
     },
     {
       id: "balance",
@@ -237,7 +245,7 @@ function ProductDashboardDetail({
       sub: "Account spendable balance",
       icon: Award,
       color: "#059669",
-      series: buildTrend(stats.balance),
+      series: null,
     },
   ];
 
@@ -310,25 +318,70 @@ function ProductDashboardDetail({
         </button>
       </div>
 
-      <section className="rr-overview-grid" aria-label={`${p.name} metrics`}>
-        {kpis.map((item) => {
-          const Icon = item.icon;
-          return (
-            <div key={item.id} className="rr-overview-card">
-              <div className="rr-overview-card-head">
-                <span className="rr-overview-label">{item.label}</span>
-                <Icon
-                  size={16}
-                  className="rr-overview-icon"
-                  aria-hidden="true"
-                />
+      <section className="rr-dash-section">
+        <div className="rr-dash-section-head">
+          <h2>Real-time activity</h2>
+          <div className="rr-timeframe-pills" role="tablist" aria-label="Graph timeframe">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={range === "24h"}
+              className={`rr-pill-tab rr-btn-xs ${range === "24h" ? "is-active" : ""}`}
+              onClick={() => setRange("24h")}
+            >
+              Last 24h (hourly)
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={range === "7d"}
+              className={`rr-pill-tab rr-btn-xs ${range === "7d" ? "is-active" : ""}`}
+              onClick={() => setRange("7d")}
+            >
+              Last 7 days
+            </button>
+          </div>
+        </div>
+        <div className="rr-overview-grid" aria-label={`${p.name} metrics`}>
+          {kpis.map((item) => {
+            const Icon = item.icon;
+            return (
+              <div key={item.id} className="rr-overview-card">
+                <div className="rr-overview-card-head">
+                  <span className="rr-overview-label">{item.label}</span>
+                  <Icon
+                    size={16}
+                    className="rr-overview-icon"
+                    aria-hidden="true"
+                  />
+                </div>
+                <strong className="rr-overview-value">{item.value}</strong>
+                <span className="rr-overview-sub">{item.sub}</span>
+                {item.series ? (
+                  <Sparkline
+                    values={item.series}
+                    labels={labels}
+                    color={item.color}
+                  />
+                ) : (
+                  <div className="rr-overview-footer-note">
+                    {item.id === "balance" ? (
+                      <button
+                        type="button"
+                        className="rr-text-link"
+                        onClick={() => onNavigate("Rewards")}
+                      >
+                        Redeem points
+                      </button>
+                    ) : (
+                      <span>Weekly reset: Monday 00:00 IST</span>
+                    )}
+                  </div>
+                )}
               </div>
-              <strong className="rr-overview-value">{item.value}</strong>
-              <span className="rr-overview-sub">{item.sub}</span>
-              <Sparkline values={item.series} color={item.color} />
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
       </section>
 
       <section className="rr-dash-section">
