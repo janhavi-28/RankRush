@@ -366,6 +366,7 @@ class Journey(unittest.TestCase):
             self.assertTrue(ver["verified"])
         # Preview overrides + watermark removal reflected in /p/{pid}
         self.post(founder, "premium/preview/" + p1, {"bg": "#ffffff", "accent": "#ea580c", "show_watermark": False, "title": "RailApp Pro", "tagline": "Custom social tagline"})
+        self.assertGreater(self.state(founder)["mine"][0]["preview_settings"]["updated"], 0)
         html_page = founder.get("/p/" + p1).text
         self.assertIn("RailApp Pro", html_page)
         self.assertNotIn("RailApp Pro • RankRush", html_page)

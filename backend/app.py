@@ -641,7 +641,7 @@ def state(req: Request, resp: Response):
         }
         preview_map = {
             r["product"]: r
-            for r in db.all("SELECT product,bg,accent,show_watermark FROM preview_settings")
+            for r in db.all("SELECT product,bg,accent,show_watermark,updated FROM preview_settings")
         }
         for row in rows:
             pid = row["id"]
