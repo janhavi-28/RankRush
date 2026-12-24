@@ -144,7 +144,9 @@ function ProductDashboardDetail({
     p.links.find((l) => l.channel === "generic")?.code ||
     p.links[0]?.code ||
     "";
-  const singleUrl = `${location.origin}/p/${p.id}?ref=${primaryCode}`;
+  const singleUrl = primaryCode
+    ? `${location.origin}/r/${primaryCode}`
+    : `${location.origin}/p/${p.id}`;
   const customActive = Boolean(
     p.customization_until && p.customization_until * 1000 > Date.now(),
   );

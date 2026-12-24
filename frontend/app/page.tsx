@@ -120,7 +120,7 @@ export default function App() {
     setNotice("");
     setCodeMode(false);
     setNextTarget("");
-    if (location.pathname.startsWith("/p/")) {
+    if (location.pathname.startsWith("/p/") || location.pathname.startsWith("/r/")) {
       history.replaceState(null, "", "/");
     }
   }
@@ -155,11 +155,13 @@ export default function App() {
     const qs = new URLSearchParams();
     if (ref) qs.set("ref", ref);
     if (src) qs.set("src", src);
-    history.replaceState(
-      null,
-      "",
-      "/p/" + id + (qs.toString() ? "?" + qs.toString() : ""),
-    );
+    if (!location.pathname.startsWith("/r/")) {
+      history.replaceState(
+        null,
+        "",
+        "/p/" + id + (qs.toString() ? "?" + qs.toString() : ""),
+      );
+    }
     setModal("Product");
     const docRef = document.referrer || "";
     const confirm = () => {
@@ -268,6 +270,13 @@ export default function App() {
       }
       if (location.pathname === "/today") {
         setPage("Today");
+      } else if (location.pathname.startsWith("/r/")) {
+        const metaPid = document.querySelector('meta[name="rr-pid"]')?.getAttribute("content") || "";
+        const metaRef = document.querySelector('meta[name="rr-ref"]')?.getAttribute("content") || "";
+        const metaSrc = document.querySelector('meta[name="rr-src"]')?.getAttribute("content") || "";
+        if (metaPid) {
+          await openProductById(metaPid, metaRef, metaSrc);
+        }
       } else if (location.pathname.startsWith("/p/")) {
         const params = new URLSearchParams(location.search);
         await openProductById(

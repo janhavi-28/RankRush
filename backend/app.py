@@ -1734,7 +1734,7 @@ def admin_set_plan(data: AdminPlanPayload, req: Request):
         return {"email": data.email.lower(), "plan": data.plan, "expires": exp}
 
 
-def render_product_html(pid: str, req: Request):
+def render_product_html(pid: str, req: Request, ref_code: str = "", ref_src: str = ""):
     with transaction(False) as db:
         p = live(db, pid)
         plan = get_plan(db, p["owner"])
@@ -1747,7 +1747,14 @@ def render_product_html(pid: str, req: Request):
     desc = html.escape(raw_desc)
     img_ver = f"{1 if show_wm else 0}-{len(raw_title)}-{len(raw_desc)}"
     img_url = f"{ORIGIN}/preview/{pid}.jpg?v={img_ver}"
-    page_url = f"{ORIGIN}/p/{pid}"
+    page_url = f"{ORIGIN}/r/{html.escape(ref_code)}" if ref_code else f"{ORIGIN}/p/{pid}"
+    meta_extra = (
+        f'<meta name="rr-pid" content="{html.escape(pid)}"/>'
+        f'<meta name="rr-ref" content="{html.escape(ref_code)}"/>'
+        f'<meta name="rr-src" content="{html.escape(ref_src)}"/>'
+        if ref_code
+        else ""
+    )
     tags = (
         f'<meta property="og:type" content="website"/>'
         f'<meta property="og:url" content="{page_url}"/>'
@@ -1761,6 +1768,7 @@ def render_product_html(pid: str, req: Request):
         f'<meta name="twitter:title" content="{title}"/>'
         f'<meta name="twitter:description" content="{desc}"/>'
         f'<meta name="twitter:image" content="{img_url}"/>'
+        f"{meta_extra}"
     )
     resp = HTMLResponse(
         (OUT / "index.html")
@@ -1793,6 +1801,15 @@ def today_page():
 @app.get("/p/{pid}", response_class=HTMLResponse)
 def product_page(pid: str, req: Request):
     return render_product_html(pid, req)
+
+
+@app.get("/r/{code}", response_class=HTMLResponse)
+def short_referral_page(code: str, req: Request):
+    with transaction(False) as db:
+        link = db.one("SELECT product,channel,code FROM links WHERE code=?", code)
+        require(link, "Referral link not found.", 404)
+    src = "" if link["channel"] == "generic" else link["channel"]
+    return render_product_html(link["product"], req, ref_code=link["code"], ref_src=src)
 
 
 @app.get("/preview/{pid}.jpg")

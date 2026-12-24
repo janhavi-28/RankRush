@@ -310,28 +310,34 @@ export function ShareModal({
       ownerProduct.links.find((l) => l.channel === "generic")?.code ||
       ownerProduct.links[0]?.code ||
       "";
-    const singleUrl = `${location.origin}/p/${ownerProduct.id}?ref=${primaryCode}`;
-    const text = encodeURIComponent(`Check out ${ownerProduct.name} on RankRush`);
+    const singleUrl = primaryCode
+      ? `${location.origin}/r/${primaryCode}`
+      : `${location.origin}/p/${ownerProduct.id}`;
+    const channelUrl = (ch: string) => {
+      const found = ownerProduct.links.find((l) => l.channel === ch)?.code;
+      return found ? `${location.origin}/r/${found}` : `${singleUrl}${singleUrl.includes("?") ? "&" : "?"}src=${ch}`;
+    };
+    const text = encodeURIComponent(`Check out ${ownerProduct.name}`);
     const socials = [
       {
         id: "x",
         name: "X",
-        href: `https://twitter.com/intent/tweet?url=${encodeURIComponent(singleUrl + "&src=x")}&text=${text}`,
+        href: `https://twitter.com/intent/tweet?url=${encodeURIComponent(channelUrl("x"))}&text=${text}`,
       },
       {
         id: "linkedin",
         name: "LinkedIn",
-        href: `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(singleUrl + "&src=linkedin")}`,
+        href: `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(channelUrl("linkedin"))}`,
       },
       {
         id: "reddit",
         name: "Reddit",
-        href: `https://www.reddit.com/submit?url=${encodeURIComponent(singleUrl + "&src=reddit")}&title=${text}`,
+        href: `https://www.reddit.com/submit?url=${encodeURIComponent(channelUrl("reddit"))}&title=${text}`,
       },
       {
         id: "whatsapp",
         name: "WhatsApp",
-        href: `https://wa.me/?text=${text}%20${encodeURIComponent(singleUrl + "&src=whatsapp")}`,
+        href: `https://wa.me/?text=${text}%20${encodeURIComponent(channelUrl("whatsapp"))}`,
       },
     ];
 
