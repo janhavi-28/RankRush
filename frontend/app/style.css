@@ -3126,3 +3126,110 @@ body:has(dialog[open]) {
     gap: 10px;
   }
 }
+
+/* Product-first Dashboard picker & detail banner */
+.rr-dash-picker-head,
+.rr-dash-picker-row {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) 74px 104px 86px 110px 108px;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 20px;
+}
+
+.rr-dash-picker-head {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  background: var(--surface-subtle);
+  border-bottom: 1px solid var(--border);
+}
+
+.rr-dash-picker-row {
+  border-bottom: 1px solid var(--border);
+  transition: background 0.12s;
+}
+
+.rr-dash-picker-row:last-child {
+  border-bottom: 0;
+}
+
+.rr-dash-picker-row:hover {
+  background: var(--surface-hover);
+}
+
+.rr-dash-detail-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.rr-dash-product-banner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px 20px;
+}
+
+.rr-dash-product-banner-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.rr-dash-product-banner-info h1 {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.rr-dash-product-banner-info p {
+  margin-top: 2px;
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rr-editor-colors {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-subtle);
+  margin: 12px 0;
+}
+
+.rr-editor-colors .rr-palette-grid {
+  grid-template-columns: repeat(10, 26px);
+  gap: 6px;
+}
+
+.rr-editor-colors .rr-swatch {
+  width: 26px;
+  height: 26px;
+}
+
+@media (max-width: 780px) {
+  .rr-dash-picker-head {
+    display: none;
+  }
+  .rr-dash-picker-row {
+    grid-template-columns: 1fr auto;
+    gap: 10px;
+  }
+  .rr-dash-picker-row .rr-dash-num,
+  .rr-dash-picker-row > span:nth-child(5) {
+    display: none;
+  }
+  .rr-editor-colors .rr-palette-grid {
+    grid-template-columns: repeat(5, 28px);
+  }
+}

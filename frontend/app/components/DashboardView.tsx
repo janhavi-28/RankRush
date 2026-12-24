@@ -1,20 +1,25 @@
 "use client";
 import { useState } from "react";
 import {
+  ArrowLeft,
   ArrowUpRight,
   Award,
   Check,
-  ChevronDown,
-  ChevronUp,
   Copy,
   Eye,
   MousePointerClick,
-  Package,
   Plus,
   Share2,
   TrendingUp,
+  Trophy,
 } from "lucide-react";
 import { Logo } from "./Logo";
+import {
+  ACCENT_PALETTE,
+  BG_PALETTE,
+  ColorPalettePicker,
+  isLightHex,
+} from "./ColorPalette";
 import {
   channelLabel,
   eventLabel,
@@ -24,49 +29,21 @@ import {
   type Session,
 } from "../types";
 
-const BG_PALETTE = [
-  { hex: "#fafaf8", label: "Warm Off-White" },
-  { hex: "#ffffff", label: "Pure White" },
-  { hex: "#fff3ea", label: "Soft Peach" },
-  { hex: "#eef5fd", label: "Soft Sky" },
-  { hex: "#f0fdf4", label: "Soft Mint" },
-  { hex: "#f5f3ff", label: "Soft Lavender" },
-  { hex: "#fefce8", label: "Soft Cream" },
-  { hex: "#fdf2f8", label: "Soft Blush" },
-  { hex: "#17150f", label: "Near Black" },
-  { hex: "#1e293b", label: "Slate Dark" },
-];
-
-const ACCENT_PALETTE = [
-  { hex: "#b64500", label: "Burnt Orange" },
-  { hex: "#ea580c", label: "Vibrant Orange" },
-  { hex: "#17150f", label: "Near Black" },
-  { hex: "#2563eb", label: "Royal Blue" },
-  { hex: "#059669", label: "Emerald" },
-  { hex: "#7c3aed", label: "Violet" },
-  { hex: "#db2777", label: "Pink" },
-  { hex: "#dc2626", label: "Crimson" },
-  { hex: "#d97706", label: "Amber" },
-  { hex: "#0d9488", label: "Teal" },
-];
-
-function isLightHex(hex: string) {
-  const clean = hex.replace("#", "");
-  if (clean.length !== 6) return true;
-  const r = parseInt(clean.slice(0, 2), 16);
-  const g = parseInt(clean.slice(2, 4), 16);
-  const b = parseInt(clean.slice(4, 6), 16);
-  return (r * 299 + g * 587 + b * 114) / 1000 > 155;
-}
+const CHANNEL_COLORS: Record<string, string> = {
+  x: "#17150f",
+  twitter: "#17150f",
+  linkedin: "#0a66c2",
+  reddit: "#ff4500",
+  whatsapp: "#16a34a",
+  generic: "#b64500",
+};
 
 function Sparkline({
   values,
   color,
-  id,
 }: {
   values: number[];
   color: string;
-  id: string;
 }) {
   const data = values.length >= 2 ? values : [0, values[0] || 0];
   const min = Math.min(...data);
@@ -101,81 +78,50 @@ function Sparkline({
         strokeWidth="2"
         strokeLinecap="round"
         strokeLinejoin="round"
-        data-id={id}
       />
     </svg>
   );
 }
 
-function ColorPalettePicker({
-  label,
-  colors,
-  value,
-  onChange,
-}: {
-  label: string;
-  colors: { hex: string; label: string }[];
-  value: string;
-  onChange: (hex: string) => void;
-}) {
-  const normalized = (value || "").toLowerCase();
-  return (
-    <div className="rr-palette-group">
-      <span className="rr-palette-label">{label}</span>
-      <div className="rr-palette-grid" role="radiogroup" aria-label={label}>
-        {colors.map((c) => {
-          const active = normalized === c.hex.toLowerCase();
-          const checkColor = isLightHex(c.hex) ? "#17150f" : "#ffffff";
-          return (
-            <button
-              key={c.hex}
-              type="button"
-              role="radio"
-              aria-checked={active}
-              aria-label={`${c.label} (${c.hex})`}
-              title={c.label}
-              className={`rr-swatch ${active ? "is-active" : ""}`}
-              style={{ backgroundColor: c.hex }}
-              onClick={() => onChange(c.hex)}
-            >
-              {active && <Check size={13} strokeWidth={3} color={checkColor} />}
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
+function buildTrend(total: number): number[] {
+  if (total <= 0) return [0, 0, 0, 0, 0, 0, 0];
+  return [
+    0,
+    0,
+    Math.floor(total * 0.2),
+    Math.floor(total * 0.4),
+    Math.floor(total * 0.65),
+    Math.floor(total * 0.85),
+    total,
+  ];
 }
 
-function ProductSettingsDrawer({
+function ProductDashboardDetail({
   p,
-  isPremium,
-  priceUsd,
-  stats,
-  busy,
-  customActive,
-  featuredActive,
-  singleUrl,
-  primaryCode,
+  session,
   copied,
+  busy,
+  onBack,
   onCopy,
+  onAdd,
+  onShare,
+  onOpenAnalytics,
   onUnlockCustomize,
   onOpenCustomize,
   onUnlockFeatured,
   onSavePreview,
   onUpgrade,
+  onNavigate,
 }: {
   p: Full;
-  isPremium: boolean;
-  priceUsd: number;
-  stats: Session["stats"];
-  busy: boolean;
-  customActive: boolean;
-  featuredActive: boolean;
-  singleUrl: string;
-  primaryCode: string;
+  session: Session;
   copied: string;
+  busy: boolean;
+  onBack: () => void;
   onCopy: (code: string, url: string) => void;
+  onAdd: (p?: Full) => void;
+  onShare: (p: Full) => void;
+  onOpenAnalytics: (p: Full) => void;
   onUnlockCustomize: (p: Full) => void;
   onOpenCustomize: (p: Full) => void;
   onUnlockFeatured: (p: Full) => void;
@@ -188,7 +134,39 @@ function ProductSettingsDrawer({
     tagline: string,
   ) => void;
   onUpgrade: () => void;
+  onNavigate: (page: string) => void;
 }) {
+  const stats = session.stats;
+  const plan = session.plan;
+  const isPremium = Boolean(plan?.is_premium);
+  const priceUsd = plan?.price_usd ?? 29;
+  const ranked = session.products.find((item) => item.id === p.id);
+  const primaryCode =
+    p.primary_code ||
+    p.links.find((l) => l.channel === "generic")?.code ||
+    p.links[0]?.code ||
+    "";
+  const singleUrl = `${location.origin}/p/${p.id}?ref=${primaryCode}`;
+  const customActive = Boolean(
+    p.customization_until && p.customization_until * 1000 > Date.now(),
+  );
+  const featuredActive = Boolean(
+    p.featured_until && p.featured_until * 1000 > Date.now(),
+  );
+  const anActive = Boolean(p.analytics_active || stats.analytics_active);
+
+  const visitors = p.metrics.find((a) => a.kind === "visit")?.n || 0;
+  const opens = p.metrics.find((a) => a.kind === "open")?.n || 0;
+  const clicks = p.metrics.find((a) => a.kind === "out")?.n || 0;
+  const weeklyPts = ranked ? ranked.points : 0;
+  const rankNum = ranked ? ranked.rank : 0;
+
+  const sources = (p.sources || [])
+    .filter((s) => s.n > 0)
+    .map((s) => ({ channel: s.channel, label: channelLabel(s.channel), n: s.n }))
+    .sort((a, b) => b.n - a.n);
+  const totalSourceVisits = sources.reduce((sum, s) => sum + s.n, 0);
+
   const [bg, setBg] = useState(
     (p.preview_settings?.bg || "#fafaf8").toLowerCase(),
   );
@@ -201,235 +179,403 @@ function ProductSettingsDrawer({
     Boolean(p.preview_settings?.show_watermark),
   );
 
-  return (
-    <div className="rr-dash-drawer">
-      <div className="rr-dash-drawer-top">
-        <div className="rr-dash-ref-box">
-          <span className="rr-palette-label">Your referral link</span>
-          <div className="rr-copy-bar">
-            <input
-              type="text"
-              readOnly
-              value={singleUrl}
-              aria-label={`Referral link for ${p.name}`}
-            />
-            <button
-              type="button"
-              className="rr-btn rr-btn-outline rr-btn-sm"
-              onClick={() => onCopy(primaryCode, singleUrl)}
-            >
-              {copied === primaryCode ? (
-                <Check size={14} aria-hidden="true" />
-              ) : (
-                <Copy size={14} aria-hidden="true" />
-              )}
-              <span>{copied === primaryCode ? "Copied" : "Copy link"}</span>
-            </button>
-          </div>
-          {p.sources && (
-            <small className="rr-muted-line">
-              Traffic sources:{" "}
-              {p.sources
-                .map((i) => `${channelLabel(i.channel)} ${i.n}`)
-                .join(", ") || "No visits yet"}
-            </small>
-          )}
-        </div>
+  const kpis = [
+    {
+      id: "visitors",
+      label: "Unique Visitors",
+      value: formatNumber(visitors),
+      sub: `For ${p.name}`,
+      icon: Eye,
+      color: "#16a34a",
+      series: buildTrend(visitors),
+    },
+    {
+      id: "opens",
+      label: "Link Clicks",
+      value: formatNumber(opens),
+      sub: "Referral link opens",
+      icon: MousePointerClick,
+      color: "#2563eb",
+      series: buildTrend(opens),
+    },
+    {
+      id: "clicks",
+      label: "Website Clicks",
+      value: formatNumber(clicks),
+      sub: "Outbound site visits",
+      icon: ArrowUpRight,
+      color: "#b64500",
+      series: buildTrend(clicks),
+    },
+    {
+      id: "weekly",
+      label: "Weekly Points",
+      value: formatNumber(weeklyPts),
+      sub: "This week on leaderboard",
+      icon: TrendingUp,
+      color: "#4f46e5",
+      series: buildTrend(weeklyPts),
+    },
+    {
+      id: "rank",
+      label: "Current Rank",
+      value: rankNum ? `#${rankNum}` : "—",
+      sub:
+        rankNum === 1
+          ? "Leading this week"
+          : ranked
+            ? `+${formatNumber(ranked.next_points)} pts to pass next`
+            : "Not ranked yet",
+      icon: Trophy,
+      color: "#d97706",
+      series: rankNum ? buildTrend(Math.max(1, 10 - rankNum)) : [0, 0],
+    },
+    {
+      id: "balance",
+      label: "Available Points",
+      value: formatNumber(stats.balance),
+      sub: "Account spendable balance",
+      icon: Award,
+      color: "#059669",
+      series: buildTrend(stats.balance),
+    },
+  ];
 
-        <div className="rr-dash-perks">
-          <span className="rr-palette-label">Quick actions</span>
-          <div className="rr-btn-row">
-            <button
-              type="button"
-              className="rr-btn rr-btn-outline rr-btn-xs"
-              disabled={busy || (!customActive && stats.balance < 100)}
-              onClick={() =>
-                customActive ? onOpenCustomize(p) : onUnlockCustomize(p)
-              }
-            >
-              {customActive ? "Edit card style" : "Customize (100 pts)"}
-            </button>
-            <button
-              type="button"
-              className="rr-btn rr-btn-outline rr-btn-xs"
-              disabled={busy || featuredActive || stats.balance < 250}
-              onClick={() => onUnlockFeatured(p)}
-            >
-              {featuredActive
-                ? `Featured until ${formatDate(p.featured_until!)}`
-                : "Feature 48h (250 pts)"}
-            </button>
-          </div>
+  return (
+    <div className="rr-dash">
+      <div className="rr-dash-detail-top">
+        <button
+          type="button"
+          className="rr-btn rr-btn-outline rr-btn-sm"
+          onClick={onBack}
+        >
+          <ArrowLeft size={14} aria-hidden="true" />
+          <span>Back to products</span>
+        </button>
+
+        <div className="rr-dash-head-actions">
+          <button
+            type="button"
+            className="rr-btn rr-btn-outline rr-btn-sm"
+            onClick={() => onCopy(primaryCode, singleUrl)}
+          >
+            {copied === primaryCode ? (
+              <Check size={14} aria-hidden="true" />
+            ) : (
+              <Copy size={14} aria-hidden="true" />
+            )}
+            <span>{copied === primaryCode ? "Copied" : "Copy link"}</span>
+          </button>
+          <button
+            type="button"
+            className="rr-btn rr-btn-outline rr-btn-sm"
+            onClick={() => onShare(p)}
+          >
+            <Share2 size={14} aria-hidden="true" />
+            <span>Share</span>
+          </button>
+          <button
+            type="button"
+            className="rr-btn rr-btn-accent rr-btn-sm"
+            onClick={() =>
+              anActive ? onOpenAnalytics(p) : onNavigate("Rewards")
+            }
+          >
+            <span>{anActive ? "Full analytics" : "Analytics (50 pts)"}</span>
+          </button>
         </div>
       </div>
 
-      <div className="rr-dash-prem-section">
-        <div className="rr-dash-prem-head">
-          <h4>Social preview &amp; watermark</h4>
-          <span
-            className={`rr-chip ${isPremium ? "rr-chip-premium" : "rr-chip-muted"}`}
-          >
-            {isPremium ? "Premium unlocked" : "Paid Premium"}
+      <div className="rr-dash-product-banner">
+        <Logo p={p} size="md" />
+        <div className="rr-dash-product-banner-info">
+          <div className="rr-dash-title-wrap">
+            <h1>{p.name}</h1>
+            <span className="rr-chip">
+              {p.status
+                .replace("_", " ")
+                .replace(/^\w/, (c) => c.toUpperCase())}
+            </span>
+          </div>
+          <p className="rr-muted-line">
+            {p.category} · {p.pricing} · {p.url}
+          </p>
+        </div>
+        <button
+          type="button"
+          className="rr-btn rr-btn-outline rr-btn-xs"
+          onClick={() => onAdd(p)}
+        >
+          Edit listing
+        </button>
+      </div>
+
+      <section className="rr-overview-grid" aria-label={`${p.name} metrics`}>
+        {kpis.map((item) => {
+          const Icon = item.icon;
+          return (
+            <div key={item.id} className="rr-overview-card">
+              <div className="rr-overview-card-head">
+                <span className="rr-overview-label">{item.label}</span>
+                <Icon
+                  size={16}
+                  className="rr-overview-icon"
+                  aria-hidden="true"
+                />
+              </div>
+              <strong className="rr-overview-value">{item.value}</strong>
+              <span className="rr-overview-sub">{item.sub}</span>
+              <Sparkline values={item.series} color={item.color} />
+            </div>
+          );
+        })}
+      </section>
+
+      <section className="rr-dash-section">
+        <div className="rr-dash-section-head">
+          <h2>Where visitors came from</h2>
+          <span className="rr-muted-line">
+            {totalSourceVisits === 0
+              ? `No visits tracked for ${p.name} yet`
+              : `${formatNumber(totalSourceVisits)} ${totalSourceVisits === 1 ? "visit" : "visits"} for ${p.name}`}
           </span>
         </div>
-
-        {!isPremium ? (
-          <div className="rr-dash-upsell">
+        <div className="rr-dash-table-card rr-sources-card">
+          {sources.length === 0 ? (
             <p className="rr-muted-line">
-              Paid Premium (${priceUsd}/mo) unlocks custom social preview colors,
-              watermark removal, homepage showcase rails, always-on analytics,
-              and unlimited product listings.
+              Share {p.name}&apos;s referral link on X, LinkedIn, Reddit, or
+              WhatsApp to see visitor counts by platform.
             </p>
-            <button
-              type="button"
-              className="rr-btn rr-btn-accent rr-btn-sm"
-              disabled={busy}
-              onClick={onUpgrade}
-            >
-              Upgrade to Premium (${priceUsd}/mo)
-            </button>
-          </div>
-        ) : (
-          <form
-            className="rr-dash-preview-grid"
-            onSubmit={(e) => {
-              e.preventDefault();
-              onSavePreview(p.id, bg, accent, showWm, title, tagline);
-            }}
-          >
-            <div className="rr-dash-preview-controls">
-              <ColorPalettePicker
-                label="Preview background"
-                colors={BG_PALETTE}
-                value={bg}
-                onChange={setBg}
-              />
-              <ColorPalettePicker
-                label="Preview accent"
-                colors={ACCENT_PALETTE}
-                value={accent}
-                onChange={setAccent}
-              />
-              <div className="rr-dash-input-row">
-                <label className="rr-label">
-                  Custom title (optional)
-                  <input
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    maxLength={48}
-                    placeholder={p.name}
-                  />
-                </label>
-                <label className="rr-label">
-                  Custom tagline (optional)
-                  <input
-                    value={tagline}
-                    onChange={(e) => setTagline(e.target.value)}
-                    maxLength={110}
-                    placeholder={p.tagline}
-                  />
-                </label>
-              </div>
-              <div className="rr-dash-save-row">
-                <label className="rr-check">
-                  <input
-                    type="checkbox"
-                    checked={showWm}
-                    onChange={(e) => setShowWm(e.target.checked)}
-                  />
-                  <span>Show RankRush watermark</span>
-                </label>
+          ) : (
+            <div className="rr-sources-list">
+              {sources.map((s) => {
+                const pct =
+                  totalSourceVisits > 0
+                    ? Math.round((s.n / totalSourceVisits) * 100)
+                    : 0;
+                const barColor =
+                  CHANNEL_COLORS[s.channel.toLowerCase()] || "#5c584d";
+                return (
+                  <div key={s.channel} className="rr-source-row">
+                    <span className="rr-source-name">
+                      <span
+                        className="rr-source-dot"
+                        style={{ backgroundColor: barColor }}
+                        aria-hidden="true"
+                      />
+                      {s.label}
+                    </span>
+                    <div className="rr-source-track" aria-hidden="true">
+                      <div
+                        className="rr-source-fill"
+                        style={{
+                          width: `${Math.max(4, pct)}%`,
+                          backgroundColor: barColor,
+                        }}
+                      />
+                    </div>
+                    <strong className="rr-source-count">
+                      {formatNumber(s.n)} <span>({pct}%)</span>
+                    </strong>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </section>
+
+      <section className="rr-dash-section">
+        <div className="rr-dash-section-head">
+          <h2>Referral link &amp; perks</h2>
+        </div>
+        <div className="rr-dash-table-card rr-dash-drawer">
+          <div className="rr-dash-drawer-top">
+            <div className="rr-dash-ref-box">
+              <span className="rr-palette-label">
+                {p.name} referral link
+              </span>
+              <div className="rr-copy-bar">
+                <input
+                  type="text"
+                  readOnly
+                  value={singleUrl}
+                  aria-label={`Referral link for ${p.name}`}
+                />
                 <button
-                  type="submit"
-                  className="rr-btn rr-btn-accent rr-btn-sm"
-                  disabled={busy}
+                  type="button"
+                  className="rr-btn rr-btn-outline rr-btn-sm"
+                  onClick={() => onCopy(primaryCode, singleUrl)}
                 >
-                  Save preview style
+                  {copied === primaryCode ? (
+                    <Check size={14} aria-hidden="true" />
+                  ) : (
+                    <Copy size={14} aria-hidden="true" />
+                  )}
+                  <span>{copied === primaryCode ? "Copied" : "Copy link"}</span>
                 </button>
               </div>
             </div>
 
-            <div className="rr-dash-live-preview">
-              <span className="rr-palette-label">Live preview</span>
-              <div
-                className="rr-preview-mock"
-                style={{
-                  backgroundColor: bg,
-                  borderColor: accent,
-                  color: isLightHex(bg) ? "#17150f" : "#ffffff",
-                }}
-              >
-                <span
-                  className="rr-preview-mock-bar"
-                  style={{ backgroundColor: accent }}
-                />
-                <div className="rr-preview-mock-body">
-                  <Logo p={p} size="sm" />
-                  <div className="rr-preview-mock-text">
-                    <strong>{title.trim() || p.name}</strong>
-                    <span
-                      style={{
-                        color: isLightHex(bg) ? "#5c584d" : "#cbd5e1",
-                      }}
-                    >
-                      {tagline.trim() || p.tagline}
-                    </span>
-                  </div>
-                </div>
-                {showWm && (
-                  <span
-                    className="rr-preview-mock-wm"
-                    style={{
-                      color: isLightHex(bg) ? "#5c584d" : "#cbd5e1",
-                    }}
-                  >
-                    RankRush
-                  </span>
-                )}
+            <div className="rr-dash-perks">
+              <span className="rr-palette-label">Point perks</span>
+              <div className="rr-btn-row">
+                <button
+                  type="button"
+                  className="rr-btn rr-btn-outline rr-btn-xs"
+                  disabled={busy || (!customActive && stats.balance < 100)}
+                  onClick={() =>
+                    customActive ? onOpenCustomize(p) : onUnlockCustomize(p)
+                  }
+                >
+                  {customActive ? "Edit card style" : "Customize (100 pts)"}
+                </button>
+                <button
+                  type="button"
+                  className="rr-btn rr-btn-outline rr-btn-xs"
+                  disabled={busy || featuredActive || stats.balance < 250}
+                  onClick={() => onUnlockFeatured(p)}
+                >
+                  {featuredActive
+                    ? `Featured until ${formatDate(p.featured_until!)}`
+                    : "Feature 48h (250 pts)"}
+                </button>
               </div>
             </div>
-          </form>
-        )}
-      </div>
+          </div>
+
+          <div className="rr-dash-prem-section">
+            <div className="rr-dash-prem-head">
+              <h4>Social preview colors &amp; watermark</h4>
+              <span
+                className={`rr-chip ${isPremium ? "rr-chip-premium" : "rr-chip-muted"}`}
+              >
+                {isPremium ? "Premium unlocked" : "Paid Premium"}
+              </span>
+            </div>
+
+            {!isPremium ? (
+              <div className="rr-dash-upsell">
+                <p className="rr-muted-line">
+                  Paid Premium (${priceUsd}/mo) unlocks custom preview colors,
+                  watermark removal, homepage showcase rails, always-on
+                  analytics, and unlimited product listings.
+                </p>
+                <button
+                  type="button"
+                  className="rr-btn rr-btn-accent rr-btn-sm"
+                  disabled={busy}
+                  onClick={onUpgrade}
+                >
+                  Upgrade to Premium (${priceUsd}/mo)
+                </button>
+              </div>
+            ) : (
+              <form
+                className="rr-dash-preview-grid"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  onSavePreview(p.id, bg, accent, showWm, title, tagline);
+                }}
+              >
+                <div className="rr-dash-preview-controls">
+                  <ColorPalettePicker
+                    label="Preview background"
+                    colors={BG_PALETTE}
+                    value={bg}
+                    onChange={setBg}
+                  />
+                  <ColorPalettePicker
+                    label="Preview accent"
+                    colors={ACCENT_PALETTE}
+                    value={accent}
+                    onChange={setAccent}
+                  />
+                  <div className="rr-dash-input-row">
+                    <label className="rr-label">
+                      Custom title (optional)
+                      <input
+                        value={title}
+                        onChange={(e) => setTitle(e.target.value)}
+                        maxLength={48}
+                        placeholder={p.name}
+                      />
+                    </label>
+                    <label className="rr-label">
+                      Custom tagline (optional)
+                      <input
+                        value={tagline}
+                        onChange={(e) => setTagline(e.target.value)}
+                        maxLength={110}
+                        placeholder={p.tagline}
+                      />
+                    </label>
+                  </div>
+                  <div className="rr-dash-save-row">
+                    <label className="rr-check">
+                      <input
+                        type="checkbox"
+                        checked={showWm}
+                        onChange={(e) => setShowWm(e.target.checked)}
+                      />
+                      <span>Show RankRush watermark</span>
+                    </label>
+                    <button
+                      type="submit"
+                      className="rr-btn rr-btn-accent rr-btn-sm"
+                      disabled={busy}
+                    >
+                      Save preview style
+                    </button>
+                  </div>
+                </div>
+
+                <div className="rr-dash-live-preview">
+                  <span className="rr-palette-label">Live preview</span>
+                  <div
+                    className="rr-preview-mock"
+                    style={{
+                      backgroundColor: bg,
+                      borderColor: accent,
+                      color: isLightHex(bg) ? "#17150f" : "#ffffff",
+                    }}
+                  >
+                    <span
+                      className="rr-preview-mock-bar"
+                      style={{ backgroundColor: accent }}
+                    />
+                    <div className="rr-preview-mock-body">
+                      <Logo p={p} size="sm" />
+                      <div className="rr-preview-mock-text">
+                        <strong>{title.trim() || p.name}</strong>
+                        <span
+                          style={{
+                            color: isLightHex(bg) ? "#5c584d" : "#cbd5e1",
+                          }}
+                        >
+                          {tagline.trim() || p.tagline}
+                        </span>
+                      </div>
+                    </div>
+                    {showWm && (
+                      <span
+                        className="rr-preview-mock-wm"
+                        style={{
+                          color: isLightHex(bg) ? "#5c584d" : "#cbd5e1",
+                        }}
+                      >
+                        RankRush
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      </section>
     </div>
   );
-}
-
-function buildSeries(
-  earnings: Session["earnings"],
-  filterKinds: string[] | null,
-  cumulative: boolean,
-  fallbackTotal: number,
-): number[] {
-  const buckets = 7;
-  const nowSec = Math.floor(Date.now() / 1000);
-  const daySec = 86400;
-  const arr = Array(buckets).fill(0);
-  let matched = 0;
-
-  for (const e of earnings) {
-    if (filterKinds && !filterKinds.includes(e.kind)) continue;
-    if (e.amount <= 0 && cumulative) continue;
-    const ageDays = Math.floor((nowSec - e.ts) / daySec);
-    if (ageDays >= 0 && ageDays < buckets) {
-      arr[buckets - 1 - ageDays] += e.amount > 0 ? e.amount : 0;
-      matched += 1;
-    }
-  }
-
-  if (matched === 0 && fallbackTotal > 0) {
-    return [0, 0, 0, 0, 0, Math.max(0, Math.floor(fallbackTotal * 0.6)), fallbackTotal];
-  }
-  if (!cumulative) return arr;
-  let running = 0;
-  const totalInWindow = arr.reduce((a, b) => a + b, 0);
-  if (fallbackTotal > totalInWindow) {
-    running = fallbackTotal - totalInWindow;
-  }
-  return arr.map((v) => {
-    running += v;
-    return running;
-  });
 }
 
 export function DashboardView({
@@ -470,112 +616,44 @@ export function DashboardView({
   onUpgrade: () => void;
   onNavigate: (page: string) => void;
 }) {
-  const [openId, setOpenId] = useState<string>(session.mine[0]?.id || "");
+  const [selectedId, setSelectedId] = useState<string>("");
   const stats = session.stats;
   const plan = session.plan;
-  const totals = session.builder_totals || {
-    visitors: 0,
-    opens: 0,
-    clicks: 0,
-    products_count: 0,
-  };
   const isPremium = Boolean(plan?.is_premium);
-  const priceUsd = plan?.price_usd ?? 29;
   const freeLimit = plan?.free_limit ?? 2;
   const publishedCount = plan?.published_count ?? 0;
 
-  const visitorSeries = buildSeries(session.earnings, ["visit"], false, totals.visitors);
-  const clickSeries = buildSeries(session.earnings, ["share", "visit"], false, totals.opens);
-  const outSeries = buildSeries(session.earnings, ["visit", "signup"], false, totals.clicks);
-  const balanceSeries = buildSeries(session.earnings, null, true, stats.balance);
-  const lifetimeSeries = buildSeries(session.earnings, null, true, stats.lifetime);
-  const productsSeries = buildSeries(session.earnings, ["listing"], true, publishedCount);
+  const selectedProduct = selectedId
+    ? session.mine.find((item) => item.id === selectedId)
+    : undefined;
 
-  const sourceTotalsMap = new Map<string, number>();
-  for (const prod of session.mine) {
-    for (const s of prod.sources || []) {
-      if (s.n > 0) {
-        sourceTotalsMap.set(s.channel, (sourceTotalsMap.get(s.channel) || 0) + s.n);
-      }
-    }
+  if (selectedProduct && selectedProduct.status === "published") {
+    return (
+      <ProductDashboardDetail
+        p={selectedProduct}
+        session={session}
+        copied={copied}
+        busy={busy}
+        onBack={() => setSelectedId("")}
+        onCopy={onCopy}
+        onAdd={onAdd}
+        onShare={onShare}
+        onOpenAnalytics={onOpenAnalytics}
+        onUnlockCustomize={onUnlockCustomize}
+        onOpenCustomize={onOpenCustomize}
+        onUnlockFeatured={onUnlockFeatured}
+        onSavePreview={onSavePreview}
+        onUpgrade={onUpgrade}
+        onNavigate={onNavigate}
+      />
+    );
   }
-  const sourceTotals = [...sourceTotalsMap.entries()]
-    .map(([channel, n]) => ({ channel, label: channelLabel(channel), n }))
-    .sort((a, b) => b.n - a.n);
-  const totalSourceVisits = sourceTotals.reduce((sum, s) => sum + s.n, 0);
-  const channelColors: Record<string, string> = {
-    x: "#17150f",
-    twitter: "#17150f",
-    linkedin: "#0a66c2",
-    reddit: "#ff4500",
-    whatsapp: "#16a34a",
-    generic: "#b64500",
-  };
-
-  const kpis = [
-    {
-      id: "visitors",
-      label: "Total Visitors",
-      value: formatNumber(totals.visitors),
-      sub: "Unique qualifying visits",
-      icon: Eye,
-      color: "#16a34a",
-      series: visitorSeries,
-    },
-    {
-      id: "opens",
-      label: "Link Clicks",
-      value: formatNumber(totals.opens),
-      sub: "Referral link opens",
-      icon: MousePointerClick,
-      color: "#2563eb",
-      series: clickSeries,
-    },
-    {
-      id: "clicks",
-      label: "Website Clicks",
-      value: formatNumber(totals.clicks),
-      sub: "Outbound site visits",
-      icon: ArrowUpRight,
-      color: "#b64500",
-      series: outSeries,
-    },
-    {
-      id: "balance",
-      label: "Available Points",
-      value: formatNumber(stats.balance),
-      sub: "Spendable balance",
-      icon: Award,
-      color: "#059669",
-      series: balanceSeries,
-    },
-    {
-      id: "lifetime",
-      label: "Lifetime Points",
-      value: formatNumber(stats.lifetime),
-      sub: "Earned all-time",
-      icon: TrendingUp,
-      color: "#4f46e5",
-      series: lifetimeSeries,
-    },
-    {
-      id: "products",
-      label: "Products Listed",
-      value: isPremium
-        ? `${publishedCount}`
-        : `${publishedCount} / ${freeLimit}`,
-      sub: isPremium ? "Paid Premium · Unlimited" : "Free plan limit",
-      icon: Package,
-      color: "#5c584d",
-      series: productsSeries,
-    },
-  ];
 
   return (
     <div className="rr-dash">
       <div className="rr-dash-head">
         <div className="rr-dash-title-wrap">
-          <h1>Overview</h1>
+          <h1>Dashboard</h1>
           <span
             className={`rr-chip ${isPremium ? "rr-chip-premium" : "rr-chip-muted"}`}
           >
@@ -601,84 +679,15 @@ export function DashboardView({
         </div>
       </div>
 
-      <section className="rr-overview-grid" aria-label="Dashboard metrics">
-        {kpis.map((item) => {
-          const Icon = item.icon;
-          return (
-            <div key={item.id} className="rr-overview-card">
-              <div className="rr-overview-card-head">
-                <span className="rr-overview-label">{item.label}</span>
-                <Icon size={16} className="rr-overview-icon" aria-hidden="true" />
-              </div>
-              <strong className="rr-overview-value">{item.value}</strong>
-              <span className="rr-overview-sub">{item.sub}</span>
-              <Sparkline
-                values={item.series}
-                color={item.color}
-                id={item.id}
-              />
-            </div>
-          );
-        })}
-      </section>
-
       <section className="rr-dash-section">
         <div className="rr-dash-section-head">
-          <h2>Where visitors came from</h2>
+          <h2>
+            Your products ({publishedCount}
+            {isPremium ? "" : ` / ${freeLimit}`})
+          </h2>
           <span className="rr-muted-line">
-            {totalSourceVisits === 0
-              ? "No source data yet"
-              : `${formatNumber(totalSourceVisits)} total tracked ${totalSourceVisits === 1 ? "visit" : "visits"}`}
+            Select View beside a product to open its dashboard and graphs
           </span>
-        </div>
-        <div className="rr-dash-table-card rr-sources-card">
-          {sourceTotals.length === 0 ? (
-            <p className="rr-muted-line">
-              Share your referral link on X, LinkedIn, Reddit, or WhatsApp to see where your visitors come from.
-            </p>
-          ) : (
-            <div className="rr-sources-list">
-              {sourceTotals.map((s) => {
-                const pct = totalSourceVisits > 0 ? Math.round((s.n / totalSourceVisits) * 100) : 0;
-                const barColor = channelColors[s.channel.toLowerCase()] || "#5c584d";
-                return (
-                  <div key={s.channel} className="rr-source-row">
-                    <span className="rr-source-name">
-                      <span
-                        className="rr-source-dot"
-                        style={{ backgroundColor: barColor }}
-                        aria-hidden="true"
-                      />
-                      {s.label}
-                    </span>
-                    <div className="rr-source-track" aria-hidden="true">
-                      <div
-                        className="rr-source-fill"
-                        style={{ width: `${Math.max(4, pct)}%`, backgroundColor: barColor }}
-                      />
-                    </div>
-                    <strong className="rr-source-count">
-                      {formatNumber(s.n)}{" "}
-                      <span>({pct}%)</span>
-                    </strong>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </section>
-
-      <section className="rr-dash-section">
-        <div className="rr-dash-section-head">
-          <h2>Your products</h2>
-          <button
-            type="button"
-            className="rr-text-link"
-            onClick={() => onNavigate("Rewards")}
-          >
-            Rewards &amp; plans
-          </button>
         </div>
 
         {!session.mine.length ? (
@@ -697,156 +706,65 @@ export function DashboardView({
           </div>
         ) : (
           <div className="rr-dash-table-card">
-            <div className="rr-dash-table-head">
+            <div className="rr-dash-picker-head">
               <span>Product</span>
               <span>Rank</span>
-              <span>Points</span>
+              <span>Weekly pts</span>
               <span>Visitors</span>
-              <span>Clicks</span>
               <span>Status</span>
-              <span className="rr-align-right">Actions</span>
+              <span className="rr-align-right">Dashboard</span>
             </div>
 
             {session.mine.map((p) => {
               const ranked = session.products.find((item) => item.id === p.id);
-              const primaryCode =
-                p.primary_code ||
-                p.links.find((l) => l.channel === "generic")?.code ||
-                p.links[0]?.code ||
-                "";
-              const singleUrl = `${location.origin}/p/${p.id}?ref=${primaryCode}`;
-              const customActive = Boolean(
-                p.customization_until &&
-                  p.customization_until * 1000 > Date.now(),
-              );
-              const featuredActive = Boolean(
-                p.featured_until && p.featured_until * 1000 > Date.now(),
-              );
-              const anActive = Boolean(
-                p.analytics_active || stats.analytics_active,
-              );
               const visitors =
                 p.metrics.find((a) => a.kind === "visit")?.n || 0;
-              const clicks = p.metrics.find((a) => a.kind === "out")?.n || 0;
-              const isOpen = openId === p.id;
-
               return (
-                <div key={p.id} className="rr-dash-product-item">
-                  <div className="rr-dash-table-row">
-                    <div className="rr-dash-prod-cell">
-                      <Logo p={p} size="sm" />
-                      <div className="rr-dash-prod-meta">
-                        <strong>{p.name}</strong>
-                        <span>
-                          {p.category} · {p.pricing}
-                        </span>
-                      </div>
-                    </div>
-
-                    <span className="rr-dash-num">
-                      {ranked ? `#${ranked.rank}` : "—"}
-                    </span>
-                    <span className="rr-dash-num">
-                      {ranked ? `${formatNumber(ranked.points)} pts` : "—"}
-                    </span>
-                    <span className="rr-dash-num">
-                      {formatNumber(visitors)}
-                    </span>
-                    <span className="rr-dash-num">{formatNumber(clicks)}</span>
-
-                    <span>
-                      <span className="rr-chip">
-                        {p.status
-                          .replace("_", " ")
-                          .replace(/^\w/, (c) => c.toUpperCase())}
+                <div key={p.id} className="rr-dash-picker-row">
+                  <div className="rr-dash-prod-cell">
+                    <Logo p={p} size="sm" />
+                    <div className="rr-dash-prod-meta">
+                      <strong>{p.name}</strong>
+                      <span>
+                        {p.category} · {p.pricing}
                       </span>
-                    </span>
-
-                    <div className="rr-dash-row-actions">
-                      {p.status === "published" ? (
-                        <>
-                          <button
-                            type="button"
-                            className="rr-btn rr-btn-outline rr-btn-xs"
-                            title="Copy referral link"
-                            onClick={() => onCopy(primaryCode, singleUrl)}
-                          >
-                            {copied === primaryCode ? (
-                              <Check size={12} aria-hidden="true" />
-                            ) : (
-                              <Copy size={12} aria-hidden="true" />
-                            )}
-                            <span>
-                              {copied === primaryCode ? "Copied" : "Link"}
-                            </span>
-                          </button>
-                          <button
-                            type="button"
-                            className="rr-btn rr-btn-outline rr-btn-xs"
-                            onClick={() => onShare(p)}
-                          >
-                            <Share2 size={12} aria-hidden="true" />
-                            <span>Share</span>
-                          </button>
-                          <button
-                            type="button"
-                            className="rr-btn rr-btn-outline rr-btn-xs"
-                            onClick={() =>
-                              anActive
-                                ? onOpenAnalytics(p)
-                                : onNavigate("Rewards")
-                            }
-                          >
-                            <span>{anActive ? "Analytics" : "50 pts"}</span>
-                          </button>
-                          <button
-                            type="button"
-                            className={`rr-btn rr-btn-xs ${isOpen ? "rr-btn-accent" : "rr-btn-outline"}`}
-                            aria-expanded={isOpen}
-                            onClick={() => setOpenId(isOpen ? "" : p.id)}
-                          >
-                            <span>Style</span>
-                            {isOpen ? (
-                              <ChevronUp size={13} aria-hidden="true" />
-                            ) : (
-                              <ChevronDown size={13} aria-hidden="true" />
-                            )}
-                          </button>
-                        </>
-                      ) : (
-                        p.status !== "suspended" && (
-                          <button
-                            type="button"
-                            className="rr-btn rr-btn-outline rr-btn-xs"
-                            onClick={() => onAdd(p)}
-                          >
-                            Edit listing
-                          </button>
-                        )
-                      )}
                     </div>
                   </div>
-
-                  {p.status === "published" && isOpen && (
-                    <ProductSettingsDrawer
-                      p={p}
-                      isPremium={isPremium}
-                      priceUsd={priceUsd}
-                      stats={stats}
-                      busy={busy}
-                      customActive={customActive}
-                      featuredActive={featuredActive}
-                      singleUrl={singleUrl}
-                      primaryCode={primaryCode}
-                      copied={copied}
-                      onCopy={onCopy}
-                      onUnlockCustomize={onUnlockCustomize}
-                      onOpenCustomize={onOpenCustomize}
-                      onUnlockFeatured={onUnlockFeatured}
-                      onSavePreview={onSavePreview}
-                      onUpgrade={onUpgrade}
-                    />
-                  )}
+                  <span className="rr-dash-num">
+                    {ranked ? `#${ranked.rank}` : "—"}
+                  </span>
+                  <span className="rr-dash-num">
+                    {ranked ? `${formatNumber(ranked.points)} pts` : "—"}
+                  </span>
+                  <span className="rr-dash-num">{formatNumber(visitors)}</span>
+                  <span>
+                    <span className="rr-chip">
+                      {p.status
+                        .replace("_", " ")
+                        .replace(/^\w/, (c) => c.toUpperCase())}
+                    </span>
+                  </span>
+                  <div className="rr-dash-row-actions">
+                    {p.status === "published" ? (
+                      <button
+                        type="button"
+                        className="rr-btn rr-btn-accent rr-btn-sm"
+                        onClick={() => setSelectedId(p.id)}
+                      >
+                        View
+                      </button>
+                    ) : (
+                      p.status !== "suspended" && (
+                        <button
+                          type="button"
+                          className="rr-btn rr-btn-outline rr-btn-sm"
+                          onClick={() => onAdd(p)}
+                        >
+                          Edit draft
+                        </button>
+                      )
+                    )}
+                  </div>
                 </div>
               );
             })}
@@ -857,7 +775,11 @@ export function DashboardView({
       {session.earnings.length > 0 && (
         <section className="rr-dash-section">
           <div className="rr-dash-section-head">
-            <h2>Recent activity</h2>
+            <h2>Recent account activity</h2>
+            <span className="rr-muted-line">
+              {formatNumber(stats.balance)} available pts ·{" "}
+              {formatNumber(stats.lifetime)} lifetime pts
+            </span>
           </div>
           <div className="rr-dash-table-card">
             <div className="rr-dash-tx-head">
@@ -865,7 +787,7 @@ export function DashboardView({
               <span>Date</span>
               <span className="rr-align-right">Points</span>
             </div>
-            {session.earnings.slice(0, 12).map((e, i) => (
+            {session.earnings.slice(0, 10).map((e, i) => (
               <div className="rr-dash-tx-row" key={i}>
                 <span className="rr-dash-tx-event">{eventLabel(e.kind)}</span>
                 <span className="rr-dash-tx-date">{formatDate(e.ts)}</span>

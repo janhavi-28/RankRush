@@ -3,6 +3,11 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Check, RefreshCw } from "lucide-react";
 import { Logo } from "./Logo";
 import {
+  ACCENT_PALETTE,
+  BG_PALETTE,
+  ColorPalettePicker,
+} from "./ColorPalette";
+import {
   api,
   categories,
   fallbackImage,
@@ -15,17 +20,28 @@ export function EditorModal({
   initial,
   prefillUrl,
   prefillCategory,
+  isPremium,
   save,
   busy,
 }: {
   initial?: Full;
   prefillUrl?: string;
   prefillCategory?: string;
+  isPremium?: boolean;
   save: (data: any) => void;
   busy: boolean;
 }) {
   const [logo, setLogo] = useState(initial?.logo || "");
   const [shot, setShot] = useState(initial?.shot || "");
+  const [bg, setBg] = useState(
+    (initial?.preview_settings?.bg || "#fafaf8").toLowerCase(),
+  );
+  const [accent, setAccent] = useState(
+    (initial?.preview_settings?.accent || "#b64500").toLowerCase(),
+  );
+  const [showWm, setShowWm] = useState(
+    initial?.preview_settings ? Boolean(initial.preview_settings.show_watermark) : true,
+  );
   const [error, setError] = useState("");
   const [fetching, setFetching] = useState(false);
   const [fetched, setFetched] = useState(false);
@@ -79,6 +95,9 @@ export function EditorModal({
       id: initial?.id || "",
       logo: logo || fallbackImage(String(fields.name), 200),
       shot: shot || fallbackImage(String(fields.name), 800),
+      ...(isPremium
+        ? { previewStyle: { bg, accent, show_watermark: showWm } }
+        : {}),
     };
   }
 
@@ -224,6 +243,31 @@ export function EditorModal({
             </label>
           );
         })}
+
+        {isPremium && (
+          <div className="rr-editor-colors">
+            <ColorPalettePicker
+              label="Preview background color"
+              colors={BG_PALETTE}
+              value={bg}
+              onChange={setBg}
+            />
+            <ColorPalettePicker
+              label="Preview accent color"
+              colors={ACCENT_PALETTE}
+              value={accent}
+              onChange={setAccent}
+            />
+            <label className="rr-check">
+              <input
+                type="checkbox"
+                checked={showWm}
+                onChange={(e) => setShowWm(e.target.checked)}
+              />
+              <span>Show RankRush watermark</span>
+            </label>
+          </div>
+        )}
 
         <label className="rr-check">
           <input type="checkbox" required />

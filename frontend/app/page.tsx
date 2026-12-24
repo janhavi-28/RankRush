@@ -1058,13 +1058,25 @@ export default function App() {
               initial={editing}
               prefillUrl={prefill.url}
               prefillCategory={prefill.category}
+              isPremium={isPremium}
               busy={busy}
               save={(p) =>
                 run(async () => {
-                  await api("products", {
-                    ...p,
-                    preview: await socialPreview(p),
+                  const { previewStyle, ...productData } = p;
+                  const saved = await api("products", {
+                    ...productData,
+                    preview: await socialPreview(productData),
                   });
+                  if (isPremium && previewStyle && (saved?.id || productData.id)) {
+                    const pid = saved?.id || productData.id;
+                    await api("premium/preview/" + pid, {
+                      bg: previewStyle.bg,
+                      accent: previewStyle.accent,
+                      show_watermark: previewStyle.show_watermark,
+                      title: productData.name || "",
+                      tagline: productData.tagline || "",
+                    }).catch(() => {});
+                  }
                   await refresh();
                   closeModal();
                   setPage("Discover");
