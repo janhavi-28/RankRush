@@ -223,19 +223,32 @@ export default function App() {
       }
       if (data.supabase) {
         const client = await createSupabaseClient(data);
-        const exchange = async (accessToken: string) => {
-          const profile = JSON.parse(localStorage.getItem("rr-profile") || "{}");
-          try {
-            await api("login", { access: accessToken, ...profile });
-            localStorage.removeItem("rr-profile");
-            data = await refresh();
-            setModal((curr) => (curr === "Sign in" ? "" : curr));
-            if (location.hash.includes("access_token") || location.search.includes("code=")) {
-              history.replaceState(null, "", "/");
+        let inFlightExchange: Promise<void> | null = null;
+        const exchange = (accessToken: string) => {
+          if (inFlightExchange) return inFlightExchange;
+          inFlightExchange = (async () => {
+            const profile = JSON.parse(localStorage.getItem("rr-profile") || "{}");
+            try {
+              await api("login", { access: accessToken, ...profile });
+              localStorage.removeItem("rr-profile");
+              data = await refresh();
+              setModal((curr) => (curr === "Sign in" ? "" : curr));
+              if (location.pathname === "/dashboard" && data.user) {
+                setPage("Dashboard");
+              }
+              if (location.hash.includes("access_token") || location.search.includes("code=")) {
+                history.replaceState(null, "", location.pathname === "/dashboard" ? "/dashboard" : "/");
+              }
+            } catch (e: any) {
+              const msg = String(e?.message || "").toLowerCase();
+              if (msg.includes("sign in again") || msg.includes("confirm your email")) {
+                await client.auth.signOut().catch(() => {});
+              }
+            } finally {
+              inFlightExchange = null;
             }
-          } catch {
-            await client.auth.signOut().catch(() => {});
-          }
+          })();
+          return inFlightExchange;
         };
 
         if (isRecovery) {
@@ -317,6 +330,9 @@ export default function App() {
   }, [modal]);
 
   function navigate(target: string) {
+    if (target === "Dashboard" && !session) {
+      return;
+    }
     if (target === "Dashboard" && !session?.user) {
       openLogin(target);
       return;
