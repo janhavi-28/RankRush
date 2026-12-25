@@ -798,8 +798,8 @@ export default function App() {
                 <div className="rr-panel-head-info">
                   <h3>Free vs Paid Premium</h3>
                   <span className="rr-muted-line">
-                    Watermark removal and custom domains are exclusive to Paid
-                    Premium subscribers.
+                    Watermark removal, custom social previews, and homepage
+                    showcase spots are exclusive to Paid Premium subscribers.
                   </span>
                 </div>
                 <span className={`rr-chip ${isPremium ? "rr-chip-premium" : ""}`}>
@@ -836,12 +836,18 @@ export default function App() {
                   <button
                     type="button"
                     className="rr-btn rr-btn-accent"
-                    disabled={busy || !plan?.payment_configured}
+                    disabled={
+                      busy ||
+                      !plan?.payment_configured ||
+                      (session?.premium_spots_left ?? 1) <= 0
+                    }
                     onClick={startRazorpayUpgrade}
                   >
-                    {plan?.payment_configured
-                      ? `Upgrade to Paid Premium — $${priceUsd}/mo`
-                      : `Paid Premium ($${priceUsd}/mo) — Razorpay off`}
+                    {(session?.premium_spots_left ?? 1) <= 0
+                      ? `All ${session?.premium_spot_limit ?? 12} Premium spots full — Waitlist open`
+                      : plan?.payment_configured
+                        ? `Upgrade to Paid Premium — $${priceUsd}/mo`
+                        : `Paid Premium ($${priceUsd}/mo) — Razorpay off`}
                   </button>
                   {!plan?.payment_configured && (
                     <form
@@ -865,7 +871,7 @@ export default function App() {
                         required
                         minLength={3}
                         maxLength={64}
-                        placeholder="Enter test / promo code (set PREMIUM_TEST_CODE in env)"
+                        placeholder="Enter promo or invite code"
                         aria-label="Premium access code"
                       />
                       <button type="submit" className="rr-btn rr-btn-outline rr-btn-sm" disabled={busy}>

@@ -266,8 +266,7 @@ class Journey(unittest.TestCase):
         # Builder-wide totals summed across products
         self.assertEqual(self.state(founder)["builder_totals"]["visitors"], 2)
 
-        # 3. Free accounts cannot remove watermark or set custom domain (money-only)
-        self.post(founder, "premium/domain/" + p1, {"domain": "custom.example.org"}, 403)
+        # 3. Free accounts cannot remove watermark (money-only)
         self.post(founder, "premium/preview/" + p1, {"bg": "#ffffff", "accent": "#111111", "show_watermark": False}, 403)
         # Analytics endpoint gated until unlocked or Premium
         self.assertEqual(founder.get("/api/analytics/" + p1).status_code, 403)
@@ -317,9 +316,7 @@ class Journey(unittest.TestCase):
         # Can now publish a 3rd product!
         p3 = self.post(founder, "products", dict(PRODUCT, id=draft_id, name="Draft Three", url="https://draft3.example.org", submit=True))["id"]
         self.assertEqual(p3, draft_id)
-        # Can connect custom domain & remove watermark
-        dom = self.post(founder, "premium/domain/" + p1, {"domain": "app.launchpad.example.org"})
-        self.assertTrue(dom["token"].startswith("rankrush-verify="))
+        # Can remove watermark & customize preview
         self.post(founder, "premium/preview/" + p1, {"bg": "#ffffff", "accent": "#ea580c", "show_watermark": False})
         preview_resp = founder.get("/preview/" + p1 + ".jpg")
         self.assertEqual(preview_resp.status_code, 200)
@@ -357,13 +354,13 @@ class Journey(unittest.TestCase):
         self.assertTrue(st["plan"]["is_premium"])
         self.assertEqual(len(st["premium_spots"]), 1)
         self.assertEqual(st["premium_spots"][0]["id"], p1)
-        # Custom domain + DNS TXT verification (mocked DoH)
-        dom = self.post(founder, "premium/domain/" + p1, {"domain": "app.railapp.example.org"})
-        with patch.object(web.httpx, "get") as mock_dns:
-            mock_dns.return_value.status_code = 200
-            mock_dns.return_value.json.return_value = {"Answer": [{"data": f'"{dom["token"]}"'}]}
-            ver = self.post(founder, "premium/domain/" + p1 + "/verify", {})
-            self.assertTrue(ver["verified"])
+        # Unused custom domain DNS endpoints removed (falls through to static GET mount -> 405)
+        self.post(founder, "premium/domain/" + p1, {"domain": "app.railapp.example.org"}, 405)
+        self.post(founder, "premium/domain/" + p1 + "/verify", {}, 405)
+        # 12-spot capacity check blocks non-premium checkout when full
+        waitlist_user = self.login(self.client(), "waitlistuser")
+        with patch.object(web, "PREMIUM_SPOT_LIMIT", 1), patch.dict("os.environ", {"PREMIUM_TEST_CODE": "RANK-TEST-30"}):
+            self.post(waitlist_user, "billing/redeem", {"code": "RANK-TEST-30"}, 409)
         # Preview overrides + watermark removal reflected in /p/{pid}
         self.post(founder, "premium/preview/" + p1, {"bg": "#ffffff", "accent": "#ea580c", "show_watermark": False, "title": "RailApp Pro", "tagline": "Custom social tagline"})
         self.assertGreater(self.state(founder)["mine"][0]["preview_settings"]["updated"], 0)

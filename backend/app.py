@@ -1457,37 +1457,6 @@ def unlock_featured(pid: str, req: Request):
         return {"ok": True, "expires": exp}
 
 
-class CustomDomainPayload(Data):
-    domain: str = Field(min_length=4, max_length=253)
-
-
-@app.post("/api/premium/domain/{pid}")
-def set_custom_domain(pid: str, data: CustomDomainPayload, req: Request):
-    with transaction() as db:
-        uid = user(db, req)["id"]
-        require(
-            get_plan(db, uid)["is_premium"],
-            "Custom domains are exclusive to Paid Premium subscribers.",
-            403,
-        )
-        rec = db.one("SELECT id FROM listings WHERE id=? AND owner=? AND status='published'", pid, uid)
-        require(rec, "Product not found.", 404)
-        dom = data.domain.strip().lower().removeprefix("https://").removeprefix("http://").split("/")[0]
-        require(DOMAIN_RE.fullmatch(dom), "Enter a valid domain name like product.example.com.")
-        conflict = db.one("SELECT product FROM custom_domains WHERE domain=? AND product<>?", dom, pid)
-        require(not conflict, "That domain is already connected to another listing.", 409)
-        verify_token = "rankrush-verify=" + secrets.token_hex(12)
-        db.query(
-            """INSERT INTO custom_domains(product,domain,token,verified,updated) VALUES(?,?,?,0,?)
-            ON CONFLICT(product) DO UPDATE SET domain=excluded.domain,token=excluded.token,verified=0,updated=excluded.updated""",
-            pid,
-            dom,
-            verify_token,
-            now(),
-        )
-        return {"domain": dom, "token": verify_token, "verified": False}
-
-
 class PreviewPayload(Data):
     bg: str = Field(default="#faf8f5", max_length=16)
     accent: str = Field(default="#ea580c", max_length=16)
@@ -1496,48 +1465,21 @@ class PreviewPayload(Data):
     tagline: str = Field(default="", max_length=110)
 
 
-@app.post("/api/premium/domain/{pid}/verify")
-def verify_custom_domain(pid: str, req: Request):
-    with transaction() as db:
-        uid = user(db, req)["id"]
-        require(
-            get_plan(db, uid)["is_premium"],
-            "Custom domains are exclusive to Paid Premium subscribers.",
-            403,
-        )
-        rec = db.one("SELECT id FROM listings WHERE id=? AND owner=? AND status='published'", pid, uid)
-        require(rec, "Product not found.", 404)
-        dom = db.one("SELECT domain,token,verified FROM custom_domains WHERE product=?", pid)
-        require(dom, "Save a custom domain first.", 400)
-        if dom["verified"]:
-            return {"domain": dom["domain"], "verified": True}
-        token_val = dom["token"]
-        found_tokens = []
-        for lookup_host in (dom["domain"], f"_rankrush.{dom['domain']}"):
-            try:
-                res = httpx.get(
-                    "https://cloudflare-dns.com/dns-query",
-                    params={"name": lookup_host, "type": "TXT"},
-                    headers={"Accept": "application/dns-json"},
-                    timeout=6,
-                )
-                if res.status_code == 200:
-                    for ans in res.json().get("Answer") or []:
-                        found_tokens.append(str(ans.get("data", "")).strip('"'))
-            except httpx.HTTPError:
-                pass
-        if any(token_val in txt for txt in found_tokens):
-            db.query(
-                "UPDATE custom_domains SET verified=1,updated=? WHERE product=?",
-                now(),
-                pid,
-            )
-            return {"domain": dom["domain"], "verified": True}
-        return {
-            "domain": dom["domain"],
-            "verified": False,
-            "detail": f"TXT record {token_val} not found yet for {dom['domain']}. DNS changes can take a few minutes to propagate.",
-        }
+def active_premium_spots_count(db, ts_now: int | None = None) -> int:
+    t = now() if ts_now is None else ts_now
+    premium_owners = {
+        r["person"]
+        for r in db.all("SELECT person FROM subscriptions WHERE plan='premium' AND expires>?", t)
+    }
+    comp_emails = free_premium_emails()
+    if comp_emails:
+        for r in db.all("SELECT id,email FROM people"):
+            if (r["email"] or "").strip().lower() in comp_emails:
+                premium_owners.add(r["id"])
+    if not premium_owners:
+        return 0
+    rows = db.all("SELECT owner FROM listings WHERE status='published'")
+    return sum(1 for r in rows if r["owner"] in premium_owners)
 
 
 def activate_premium_for_user(db, uid: str, days: int = 30):
@@ -1561,6 +1503,12 @@ def create_razorpay_order(req: Request):
     require(key_id and key_secret, "Razorpay keys are not configured on the server yet.", 503)
     with transaction() as db:
         u = user(db, req)
+        if not get_plan(db, u["id"])["is_premium"]:
+            require(
+                active_premium_spots_count(db) < PREMIUM_SPOT_LIMIT,
+                f"All {PREMIUM_SPOT_LIMIT} homepage Premium spots are currently filled. You are on the waitlist until a spot opens.",
+                409,
+            )
         amount_cents = PREMIUM_PRICE_USD * 100
         receipt = f"rr_{secrets.token_hex(8)}"
         try:
@@ -1666,6 +1614,12 @@ def redeem_premium_code(data: RedeemCodePayload, req: Request):
     require(hmac.compare_digest(data.code.strip(), expected), "Invalid access code.", 403)
     with transaction() as db:
         uid = user(db, req)["id"]
+        if not get_plan(db, uid)["is_premium"]:
+            require(
+                active_premium_spots_count(db) < PREMIUM_SPOT_LIMIT,
+                f"All {PREMIUM_SPOT_LIMIT} homepage Premium spots are currently filled. You are on the waitlist until a spot opens.",
+                409,
+            )
         exp = activate_premium_for_user(db, uid, 30)
         return {"ok": True, "expires": exp}
 
