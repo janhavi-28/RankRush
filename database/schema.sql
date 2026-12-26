@@ -99,3 +99,10 @@ CREATE TABLE IF NOT EXISTS product_verifications (
  product TEXT PRIMARY KEY REFERENCES listings(id), token TEXT NOT NULL,
  method TEXT NOT NULL DEFAULT '', verified INTEGER NOT NULL DEFAULT 0, updated BIGINT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS partner_passes (
+ id TEXT PRIMARY KEY, product TEXT NOT NULL REFERENCES listings(id),
+ owner TEXT NOT NULL REFERENCES people(id), label TEXT NOT NULL,
+ code TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+ claimed_by TEXT, claimed_at BIGINT, created BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS partner_passes_by_product ON partner_passes(product, status);

@@ -423,3 +423,60 @@ class Journey(unittest.TestCase):
         self.assertEqual(len(ov["users"]), ov["summary"]["total_users"])
         self.assertTrue(self.post(admin, f"admin/products/{cpid}/verify", {"verified": False})["verified"] is False)
         self.assertEqual(self.post(admin, f"admin/products/{pid}/status", {"status": "suspended"})["status"], "suspended")
+
+    def test_partner_passes_barter_and_redemption(self):
+        # Free product rejected (400)
+        free_owner = self.login(self.client(), "freeowner")
+        fpid = self.post(free_owner, "products", dict(PRODUCT, name="FreeTool", url="https://freetool.example.net", pricing="Free"))["id"]
+        self.post(free_owner, f"partner-passes/{fpid}", {"label": "2-day Pro pass", "codes": "F1\nF2\nF3\nF4\nF5"}, 400)
+
+        # Unverified Paid product rejected (403)
+        paid_owner = self.login(self.client(), "paidowner")
+        ppid = self.post(paid_owner, "products", dict(PRODUCT, name="ProTool", url="https://protool.example.net", pricing="Paid"))["id"]
+        self.post(paid_owner, f"partner-passes/{ppid}", {"label": "2-day Pro pass", "codes": "P1\nP2\nP3\nP4\nP5"}, 403)
+
+        # Verify via admin and submit 5 single-use codes
+        admin = self.login(self.client(), "passadmin")
+        with storage.transaction() as db:
+            db.query("UPDATE people SET admin=1 WHERE email=?", "passadmin@example.org")
+        self.post(admin, f"admin/products/{ppid}/verify", {"verified": True})
+        # Fewer than 5 unique codes rejected (400)
+        self.post(paid_owner, f"partner-passes/{ppid}", {"label": "2-day Pro pass", "codes": "CODE1\nCODE2\nCODE1"}, 400)
+        sub = self.post(paid_owner, f"partner-passes/{ppid}", {"label": "2-day Pro pass", "codes": "CODE-A1\nCODE-A2\nCODE-A3\nCODE-A4\nCODE-A5"})
+        self.assertEqual(sub["added"], 5)
+        self.assertEqual(sub["status"], "pending")
+
+        # Pending passes visible in admin overview but not in public rewards
+        ov = admin.get("/api/admin/overview").json()
+        self.assertEqual(ov["summary"]["pending_passes"], 5)
+        self.assertEqual(len(free_owner.get("/api/partner-passes").json()["available"]), 0)
+
+        # Admin approves -> founder receives 48h analytics free
+        app_res = self.post(admin, f"admin/partner-passes/{ppid}/approve", {})
+        self.assertEqual(app_res["approved"], 5)
+        self.assertTrue(self.state(paid_owner)["stats"]["analytics_active"])
+
+        # Public rewards shows 5 available
+        avail = free_owner.get("/api/partner-passes").json()["available"]
+        self.assertEqual(len(avail), 1)
+        self.assertEqual(avail[0]["available_count"], 5)
+
+        # Insufficient points rejected (409)
+        self.post(free_owner, f"rewards/partner-pass/{ppid}", {}, 409)
+
+        # Grant 250 points and redeem atomically
+        with storage.transaction() as db:
+            uid = db.one("SELECT id FROM people WHERE email=?", "freeowner@example.org")["id"]
+            db.query("INSERT INTO ledger VALUES('seed_250',?,?,250,'seed','2026-W01',?)", uid, fpid, web.now())
+        claimed = self.post(free_owner, f"rewards/partner-pass/{ppid}", {})
+        self.assertTrue(claimed["code"].startswith("CODE-A"))
+        self.assertEqual(self.state(free_owner)["stats"]["balance"], 0)
+        self.assertEqual(len(free_owner.get("/api/partner-passes").json()["my_claims"]), 1)
+
+        # Duplicate claim for same product rejected (409)
+        self.post(free_owner, f"rewards/partner-pass/{ppid}", {}, 409)
+
+        # Admin disables remaining 4 passes
+        dis = self.post(admin, f"admin/partner-passes/{ppid}/disable", {})
+        self.assertEqual(dis["disabled"], 4)
+        self.assertEqual(len(free_owner.get("/api/partner-passes").json()["available"]), 0)

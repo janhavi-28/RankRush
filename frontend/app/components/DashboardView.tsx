@@ -109,6 +109,7 @@ function ProductDashboardDetail({
   onOpenCustomize,
   onUnlockFeatured,
   onVerifyProduct,
+  onSubmitPasses,
   onSavePreview,
   onUpgrade,
   onNavigate,
@@ -126,6 +127,7 @@ function ProductDashboardDetail({
   onOpenCustomize: (p: Full) => void;
   onUnlockFeatured: (p: Full) => void;
   onVerifyProduct?: (p: Full) => void;
+  onSubmitPasses?: (pid: string, label: string, codes: string) => void;
   onSavePreview: (
     pid: string,
     bg: string,
@@ -184,6 +186,8 @@ function ProductDashboardDetail({
   const [showWm, setShowWm] = useState(
     Boolean(p.preview_settings?.show_watermark),
   );
+  const [passLabel, setPassLabel] = useState("2-day Pro pass");
+  const [passCodes, setPassCodes] = useState("");
 
   const [range, setRange] = useState<"24h" | "7d">("24h");
   const activeSeries = range === "24h" ? p.series_24h : p.series_7d;
@@ -553,6 +557,67 @@ function ProductDashboardDetail({
             </div>
           )}
 
+          {onSubmitPasses && (
+            <div className="rr-dash-prem-section">
+              <div className="rr-dash-prem-head">
+                <h4>Sponsor 2-day passes</h4>
+                <span className="rr-chip rr-chip-premium">Get 48h Analytics free</span>
+              </div>
+              {!p.is_verified || (p.pricing !== "Paid" && p.pricing !== "Freemium") ? (
+                <p className="rr-muted-line">
+                  Available for <strong>Verified Paid / Freemium</strong> products.
+                  Donate 5–50 single-use trial codes and receive 48 hours of
+                  Advanced Analytics free plus a Rewards spotlight once approved.
+                </p>
+              ) : (
+                <form
+                  className="rr-dash-preview-controls"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    onSubmitPasses(p.id, passLabel, passCodes);
+                    setPassCodes("");
+                  }}
+                >
+                  <p className="rr-muted-line">
+                    Paste 5–50 single-use promo or invite codes (one per line).
+                    Once approved in Admin, they appear in Rewards for 250 pts and
+                    you get 48 hours of Advanced Analytics free.
+                  </p>
+                  <label className="rr-label">
+                    Pass label
+                    <input
+                      value={passLabel}
+                      onChange={(e) => setPassLabel(e.target.value)}
+                      minLength={3}
+                      maxLength={60}
+                      required
+                      placeholder="2-day Pro pass"
+                    />
+                  </label>
+                  <label className="rr-label">
+                    Single-use codes (one per line)
+                    <textarea
+                      rows={4}
+                      value={passCodes}
+                      onChange={(e) => setPassCodes(e.target.value)}
+                      required
+                      placeholder={"CODE-001\nCODE-002\nCODE-003\nCODE-004\nCODE-005"}
+                    />
+                  </label>
+                  <div>
+                    <button
+                      type="submit"
+                      className="rr-btn rr-btn-accent rr-btn-sm"
+                      disabled={busy}
+                    >
+                      Submit passes for review
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          )}
+
           <div className="rr-dash-prem-section">
             <div className="rr-dash-prem-head">
               <h4>Social preview colors &amp; watermark</h4>
@@ -699,6 +764,7 @@ export function DashboardView({
   onOpenCustomize,
   onUnlockFeatured,
   onVerifyProduct,
+  onSubmitPasses,
   onSavePreview,
   onUpgrade,
   onNavigate,
@@ -714,6 +780,7 @@ export function DashboardView({
   onOpenCustomize: (p: Full) => void;
   onUnlockFeatured: (p: Full) => void;
   onVerifyProduct?: (p: Full) => void;
+  onSubmitPasses?: (pid: string, label: string, codes: string) => void;
   onSaveDomain?: (pid: string, domain: string) => void;
   onVerifyDomain?: (pid: string) => void;
   onSavePreview: (
@@ -763,6 +830,7 @@ export function DashboardView({
         onOpenCustomize={onOpenCustomize}
         onUnlockFeatured={onUnlockFeatured}
         onVerifyProduct={onVerifyProduct}
+        onSubmitPasses={onSubmitPasses}
         onSavePreview={onSavePreview}
         onUpgrade={onUpgrade}
         onNavigate={onNavigate}

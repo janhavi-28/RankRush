@@ -1864,6 +1864,15 @@ def admin_overview(req: Request):
                ORDER BY pay.created DESC LIMIT 100"""
         )
         open_reports = int(db.one("SELECT COUNT(*) AS n FROM reports WHERE status='open'")["n"])
+        partner_batches = db.all(
+            """SELECT pp.product, l.name AS product_name, p.email AS owner_email,
+                      pp.label, pp.status, COUNT(*) AS count
+               FROM partner_passes pp
+               JOIN listings l ON l.id=pp.product
+               JOIN people p ON p.id=pp.owner
+               GROUP BY pp.product, l.name, p.email, pp.label, pp.status
+               ORDER BY l.name, pp.status"""
+        )
         return {
             "summary": {
                 "total_users": len(users_out),
@@ -1873,10 +1882,12 @@ def admin_overview(req: Request):
                 "verified_products": verified_count,
                 "open_reports": open_reports,
                 "paid_orders": sum(1 for pay in payments_out if pay["status"] == "paid"),
+                "pending_passes": sum(int(b["count"]) for b in partner_batches if b["status"] == "pending"),
             },
             "users": users_out,
             "products": products_out,
             "payments": payments_out,
+            "partner_batches": partner_batches,
         }
 
 
@@ -1913,6 +1924,168 @@ def admin_set_product_status(pid: str, data: AdminStatusPayload, req: Request):
         cur = db.query("UPDATE listings SET status=? WHERE id=?", data.status, pid)
         require(cur.rowcount, "Product not found.", 404)
         return {"id": pid, "status": data.status}
+
+
+COST_PARTNER_PASS = 250
+
+
+class PartnerPassSubmit(Data):
+    label: str = Field(default="2-day Pro pass", min_length=3, max_length=60)
+    codes: str = Field(min_length=3, max_length=4000)
+
+
+@app.post("/api/partner-passes/{pid}")
+def submit_partner_passes(pid: str, data: PartnerPassSubmit, req: Request):
+    with transaction() as db:
+        u = user(db, req)
+        rec = db.one(
+            "SELECT id,owner,pricing,status FROM listings WHERE id=? AND owner=? AND status='published'",
+            pid,
+            u["id"],
+        )
+        require(rec, "Published product not found.", 404)
+        require(
+            rec["pricing"] in ("Paid", "Freemium"),
+            "Partner passes are only for Paid or Freemium products.",
+            400,
+        )
+        ver = db.one("SELECT verified FROM product_verifications WHERE product=?", pid)
+        require(
+            ver and ver["verified"],
+            "Verify product ownership first before submitting partner passes.",
+            403,
+        )
+        raw_parts = [c.strip() for c in re.split(r"[\r\n,]+", data.codes) if c.strip()]
+        unique_codes = []
+        seen = set()
+        for code in raw_parts:
+            require(3 <= len(code) <= 64, "Each code must be between 3 and 64 characters.")
+            if code not in seen:
+                seen.add(code)
+                unique_codes.append(code)
+        require(5 <= len(unique_codes) <= 50, "Submit between 5 and 50 unique single-use codes.")
+        ts = now()
+        label = data.label.strip()
+        for code in unique_codes:
+            db.query(
+                "INSERT INTO partner_passes(id,product,owner,label,code,status,claimed_by,claimed_at,created) VALUES(?,?,?,?,?,'pending',NULL,NULL,?)",
+                token(),
+                pid,
+                u["id"],
+                label,
+                code,
+                ts,
+            )
+        return {"added": len(unique_codes), "status": "pending", "label": label}
+
+
+@app.get("/api/partner-passes")
+def list_partner_passes(req: Request):
+    with transaction(False) as db:
+        u = user(db, req, mandatory=False)
+        available = db.all(
+            """SELECT pp.product AS product_id, l.name AS product_name, l.logo AS product_logo,
+                      l.url AS product_url, l.category, l.pricing, pp.label,
+                      COUNT(*) AS available_count
+               FROM partner_passes pp
+               JOIN listings l ON l.id=pp.product
+               WHERE pp.status='available' AND l.status='published'
+               GROUP BY pp.product, l.name, l.logo, l.url, l.category, l.pricing, pp.label
+               ORDER BY COUNT(*) DESC, l.name"""
+        )
+        my_claims = []
+        if u:
+            my_claims = db.all(
+                """SELECT pp.id, pp.product AS product_id, l.name AS product_name,
+                          l.url AS product_url, pp.label, pp.code, pp.claimed_at
+                   FROM partner_passes pp
+                   JOIN listings l ON l.id=pp.product
+                   WHERE pp.claimed_by=?
+                   ORDER BY pp.claimed_at DESC""",
+                u["id"],
+            )
+        return {"available": available, "my_claims": my_claims, "cost": COST_PARTNER_PASS}
+
+
+@app.post("/api/rewards/partner-pass/{pid}")
+def redeem_partner_pass(pid: str, req: Request):
+    with transaction() as db:
+        u = user(db, req)
+        uid = u["id"]
+        already = db.one(
+            "SELECT id FROM partner_passes WHERE product=? AND claimed_by=?",
+            pid,
+            uid,
+        )
+        require(not already, "You already claimed a pass for this product.", 409)
+        require(balances(db, uid)["balance"] >= COST_PARTNER_PASS, "You need 250 points.", 409)
+        pass_row = db.one(
+            "SELECT id,label,code FROM partner_passes WHERE product=? AND status='available' ORDER BY created ASC LIMIT 1",
+            pid,
+        )
+        require(pass_row, "No passes are currently available for this product.", 404)
+        ts = now()
+        db.query(
+            "UPDATE partner_passes SET status='claimed', claimed_by=?, claimed_at=? WHERE id=?",
+            uid,
+            ts,
+            pass_row["id"],
+        )
+        db.query(
+            "INSERT INTO ledger VALUES(?,?,?,?,?,?,?)",
+            "partner_pass:" + uid + ":" + pass_row["id"],
+            uid,
+            pid,
+            -COST_PARTNER_PASS,
+            "partner_pass",
+            week(),
+            ts,
+        )
+        return {
+            "id": pass_row["id"],
+            "product_id": pid,
+            "label": pass_row["label"],
+            "code": pass_row["code"],
+            "claimed_at": ts,
+        }
+
+
+@app.post("/api/admin/partner-passes/{pid}/approve")
+def admin_approve_partner_passes(pid: str, req: Request):
+    with transaction() as db:
+        u = user(db, req)
+        require(u["admin"], "Admin access required.", 403)
+        rec = db.one("SELECT id,owner FROM listings WHERE id=?", pid)
+        require(rec, "Product not found.", 404)
+        res = db.query(
+            "UPDATE partner_passes SET status='available' WHERE product=? AND status='pending'",
+            pid,
+        )
+        require(res.rowcount, "No pending passes for this product.", 400)
+        # Grant founder 48h of Advanced Analytics free
+        ts = now()
+        existing = db.one("SELECT expires FROM unlocks WHERE person=?", rec["owner"])
+        base = max(ts, int(existing["expires"])) if existing else ts
+        exp = base + TTL_ANALYTICS
+        db.query(
+            """INSERT INTO unlocks(person,expires) VALUES(?,?)
+            ON CONFLICT(person) DO UPDATE SET expires=excluded.expires""",
+            rec["owner"],
+            exp,
+        )
+        return {"approved": res.rowcount, "analytics_until": exp}
+
+
+@app.post("/api/admin/partner-passes/{pid}/disable")
+def admin_disable_partner_passes(pid: str, req: Request):
+    with transaction() as db:
+        u = user(db, req)
+        require(u["admin"], "Admin access required.", 403)
+        res = db.query(
+            "UPDATE partner_passes SET status='disabled' WHERE product=? AND status IN ('pending','available')",
+            pid,
+        )
+        return {"disabled": res.rowcount}
 
 
 def render_product_html(pid: str, req: Request, ref_code: str = "", ref_src: str = ""):

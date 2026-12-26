@@ -62,6 +62,28 @@ export default function App() {
   const [codeMode, setCodeMode] = useState(false);
   const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
   const [copied, setCopied] = useState("");
+  const [partnerPasses, setPartnerPasses] = useState<{
+    available: {
+      product_id: string;
+      product_name: string;
+      product_logo: string;
+      product_url: string;
+      category: string;
+      pricing: string;
+      label: string;
+      available_count: number;
+    }[];
+    my_claims: {
+      id: string;
+      product_id: string;
+      product_name: string;
+      product_url: string;
+      label: string;
+      code: string;
+      claimed_at: number;
+    }[];
+    cost: number;
+  }>({ available: [], my_claims: [], cost: 250 });
 
   const dialogRef = useRef<HTMLDialogElement>(null);
   const urlInputRef = useRef<HTMLInputElement>(null);
@@ -99,6 +121,11 @@ export default function App() {
   async function refresh() {
     const data = (await api("state")) as Session;
     setSession(data);
+    api("partner-passes")
+      .then((pp) => {
+        if (pp && Array.isArray(pp.available)) setPartnerPasses(pp);
+      })
+      .catch(() => {});
     if (data.user && modal === "Sign in") {
       setModal("");
       setErr("");
@@ -672,6 +699,15 @@ export default function App() {
                 );
               })
             }
+            onSubmitPasses={(pid, label, codes) =>
+              run(async () => {
+                const res = await api(`partner-passes/${pid}`, { label, codes });
+                await refresh();
+                setNotice(
+                  `Submitted ${res.added} passes for review. You will receive 48h of Advanced Analytics free once approved.`,
+                );
+              })
+            }
             onSaveDomain={(pid, domain) =>
               run(async () => {
                 await api("premium/domain/" + pid, { domain });
@@ -790,20 +826,156 @@ export default function App() {
                   <span className="rr-reward-duration">2 days</span>
                   <span className="rr-chip">250 pts</span>
                 </div>
-                <h3>Featured placement</h3>
+                <h3>Partner 2-day Pro pass</h3>
                 <p>
-                  Spotlights your product in a dedicated Featured section above
-                  the board without altering referral-only ranks.
+                  Redeem a single-use trial code for a verified Paid or Freemium
+                  product, or feature your own listing for 48 hours.
                 </p>
                 <button
                   type="button"
                   className="rr-btn rr-btn-outline rr-btn-sm"
                   onClick={() => (user ? navigate("Dashboard") : openLogin("Dashboard"))}
                 >
-                  {user ? "Choose a product in Dashboard" : "Sign in to feature"}
+                  {user ? "Submit passes or feature in Dashboard" : "Sign in to redeem"}
                 </button>
               </section>
             </div>
+
+            <section className="rr-panel">
+              <div className="rr-panel-head">
+                <div className="rr-panel-head-info">
+                  <h3>Partner 2-day Pro passes ({partnerPasses.cost} pts)</h3>
+                  <span className="rr-muted-line">
+                    Single-use codes submitted by verified Paid &amp; Freemium founders.
+                    Founders earn 48h of Advanced Analytics free when approved.
+                  </span>
+                </div>
+                <span className="rr-chip">{partnerPasses.available.length} available</span>
+              </div>
+
+              {partnerPasses.available.length === 0 ? (
+                <p className="rr-empty">
+                  No partner passes available yet. Have a verified Paid or Freemium
+                  product? Open your Dashboard to submit 5–50 single-use trial codes
+                  and unlock 48h of Advanced Analytics free.
+                </p>
+              ) : (
+                <div className="rr-table-wrap">
+                  <table className="rr-compare-table">
+                    <thead>
+                      <tr>
+                        <th>Product</th>
+                        <th>Offer</th>
+                        <th>Left</th>
+                        <th>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {partnerPasses.available.map((item) => {
+                        const alreadyClaimed = partnerPasses.my_claims.some(
+                          (c) => c.product_id === item.product_id,
+                        );
+                        return (
+                          <tr key={`${item.product_id}-${item.label}`}>
+                            <td>
+                              <a
+                                href={item.product_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                style={{ display: "inline-flex", alignItems: "center", gap: 8, fontWeight: 600 }}
+                              >
+                                <Logo p={{ name: item.product_name, logo: item.product_logo }} size="sm" />
+                                <span>{item.product_name}</span>
+                              </a>
+                            </td>
+                            <td>{item.label}</td>
+                            <td>{item.available_count}</td>
+                            <td>
+                              {alreadyClaimed ? (
+                                <span className="rr-active-tag">Claimed</span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="rr-btn rr-btn-accent rr-btn-sm"
+                                  disabled={
+                                    busy ||
+                                    (Boolean(user) && Number(stats?.balance) < partnerPasses.cost)
+                                  }
+                                  onClick={() =>
+                                    user
+                                      ? run(async () => {
+                                          const res = await api(
+                                            `rewards/partner-pass/${item.product_id}`,
+                                            {},
+                                          );
+                                          await refresh();
+                                          setNotice(
+                                            `Claimed ${item.product_name} pass. Your code is shown under My claimed passes: ${res.code}`,
+                                          );
+                                        })
+                                      : openLogin("Rewards")
+                                  }
+                                >
+                                  {user ? `Redeem for ${partnerPasses.cost} pts` : "Sign in to claim"}
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {user && partnerPasses.my_claims.length > 0 && (
+                <div className="rr-mt">
+                  <h4 style={{ marginBottom: 8 }}>My claimed passes</h4>
+                  <div className="rr-table-wrap">
+                    <table className="rr-compare-table">
+                      <thead>
+                        <tr>
+                          <th>Product</th>
+                          <th>Offer</th>
+                          <th>Code</th>
+                          <th>Claimed</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {partnerPasses.my_claims.map((claim) => (
+                          <tr key={claim.id}>
+                            <td>
+                              <a
+                                href={claim.product_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                style={{ fontWeight: 600 }}
+                              >
+                                {claim.product_name}
+                              </a>
+                            </td>
+                            <td>{claim.label}</td>
+                            <td>
+                              <div className="rr-copy-bar" style={{ gap: 6 }}>
+                                <code>{claim.code}</code>
+                                <button
+                                  type="button"
+                                  className="rr-btn rr-btn-outline rr-btn-sm"
+                                  onClick={() => copyLink(claim.id, claim.code)}
+                                >
+                                  {copied === claim.id ? "Copied" : "Copy"}
+                                </button>
+                              </div>
+                            </td>
+                            <td>{formatDate(claim.claimed_at)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </section>
 
             <section className="rr-panel">
               <div className="rr-panel-head">
