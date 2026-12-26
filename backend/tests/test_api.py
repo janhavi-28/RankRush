@@ -394,16 +394,31 @@ class Journey(unittest.TestCase):
         user_c = self.login(self.client(), "indie")
         self.post(user_c, "metadata", {"url": "https://google.com"}, 400)
         self.post(user_c, "products", dict(PRODUCT, url="https://google.com"), 400)
-        # Non-matching email product starts unverified, then verifies via meta tag
-        pid = self.post(user_c, "products", dict(PRODUCT, url="https://indietool.net"))["id"]
+        # Non-matching email without proof-of-work links is rejected
+        self.post(user_c, "products", dict(PRODUCT, url="https://indietool.net"), 400)
+        # Non-matching email with proof-of-work links goes to pending_review (hidden from board)
+        proof = {
+            "github_url": "https://github.com/indie/indietool",
+            "linkedin_url": "https://linkedin.com/in/indie",
+            "whatsapp": "+91 98765 43210",
+            "proof_note": "I built IndieTool",
+        }
+        res_sub = self.post(user_c, "products", dict(PRODUCT, url="https://indietool.net", **proof))
+        pid = res_sub["id"]
+        self.assertEqual(res_sub["status"], "pending_review")
+        self.assertTrue(res_sub["requires_approval"])
+        # Duplicate URL caught early on /api/metadata
+        self.post(user_c, "metadata", {"url": "https://indietool.net"}, 409)
         mine = self.state(user_c)["mine"][0]
         self.assertFalse(mine["is_verified"])
+        # Meta tag verification promotes pending_review -> published
         tok = mine["verification_token"]
         with patch.object(web, "fetch", side_effect=lambda url, limit: (url, "text/html", f'<meta name="rankrush-verify" content="{tok}">'.encode())):
             res = self.post(user_c, f"products/{pid}/verify", {})
             self.assertTrue(res["verified"])
             self.assertEqual(res["method"], "meta_tag")
-        # Work email domain match auto-verifies
+        self.assertEqual(self.state(user_c)["mine"][0]["status"], "published")
+        # Work email domain match auto-verifies & publishes instantly
         corp = self.client()
         with patch("builtins.print"):
             self.post(corp, "code", {"email": "owner@mybrand.example.org"})
@@ -411,35 +426,46 @@ class Journey(unittest.TestCase):
         cpid = self.post(corp, "products", dict(PRODUCT, name="MyBrand", url="https://mybrand.example.org"))["id"]
         self.assertTrue(self.state(corp)["mine"][0]["is_verified"])
         self.assertEqual(self.state(corp)["mine"][0]["verification_method"], "email_domain")
+        # Another Gmail request reviewed by Admin (approve & reject)
+        req_user = self.login(self.client(), "gmailmaker")
+        rpid = self.post(req_user, "products", dict(PRODUCT, name="ReqApp", url="https://reqapp.net", **proof))["id"]
+        rpid2 = self.post(req_user, "products", dict(PRODUCT, name="BadApp", url="https://badapp.net", **proof))["id"]
         # Non-admin blocked from admin overview
         self.assertEqual(user_c.get("/api/admin/overview").status_code, 403)
-        # Admin can read overview, toggle verify, and toggle status
+        # Admin can read overview, approve/reject requests, toggle verify, and toggle status
         admin = self.login(self.client(), "superadmin")
         with storage.transaction() as db:
             db.query("UPDATE people SET admin=1 WHERE email=?", "superadmin@example.org")
         ov = admin.get("/api/admin/overview").json()
-        self.assertGreaterEqual(ov["summary"]["total_users"], 3)
-        self.assertEqual(ov["summary"]["verified_products"], 2)
+        self.assertGreaterEqual(ov["summary"]["total_users"], 4)
+        self.assertEqual(ov["summary"]["pending_requests"], 2)
         self.assertEqual(len(ov["users"]), ov["summary"]["total_users"])
+        self.assertEqual(self.post(admin, f"admin/requests/{rpid}/approve", {})["status"], "published")
+        self.assertEqual(self.post(admin, f"admin/requests/{rpid2}/reject", {"reason": "Not owner"})["status"], "rejected")
         self.assertTrue(self.post(admin, f"admin/products/{cpid}/verify", {"verified": False})["verified"] is False)
         self.assertEqual(self.post(admin, f"admin/products/{pid}/status", {"status": "suspended"})["status"], "suspended")
 
     def test_partner_passes_barter_and_redemption(self):
         # Free product rejected (400)
         free_owner = self.login(self.client(), "freeowner")
-        fpid = self.post(free_owner, "products", dict(PRODUCT, name="FreeTool", url="https://freetool.example.net", pricing="Free"))["id"]
+        fpid = self.post(free_owner, "products", dict(PRODUCT, name="FreeTool", url="https://freetool.example.org", pricing="Free"))["id"]
         self.post(free_owner, f"partner-passes/{fpid}", {"label": "2-day Pro pass", "codes": "F1\nF2\nF3\nF4\nF5"}, 400)
 
         # Unverified Paid product rejected (403)
         paid_owner = self.login(self.client(), "paidowner")
-        ppid = self.post(paid_owner, "products", dict(PRODUCT, name="ProTool", url="https://protool.example.net", pricing="Paid"))["id"]
-        self.post(paid_owner, f"partner-passes/{ppid}", {"label": "2-day Pro pass", "codes": "P1\nP2\nP3\nP4\nP5"}, 403)
+        proof = {
+            "github_url": "https://github.com/paidowner/protool",
+            "linkedin_url": "https://linkedin.com/in/paidowner",
+            "whatsapp": "+91 98765 00001",
+        }
+        ppid = self.post(paid_owner, "products", dict(PRODUCT, name="ProTool", url="https://protool.net", pricing="Paid", **proof))["id"]
+        self.post(paid_owner, f"partner-passes/{ppid}", {"label": "2-day Pro pass", "codes": "P1\nP2\nP3\nP4\nP5"}, 404)
 
-        # Verify via admin and submit 5 single-use codes
+        # Admin approves request (publishes & verifies), then founder submits 5 single-use codes
         admin = self.login(self.client(), "passadmin")
         with storage.transaction() as db:
             db.query("UPDATE people SET admin=1 WHERE email=?", "passadmin@example.org")
-        self.post(admin, f"admin/products/{ppid}/verify", {"verified": True})
+        self.post(admin, f"admin/requests/{ppid}/approve", {})
         # Fewer than 5 unique codes rejected (400)
         self.post(paid_owner, f"partner-passes/{ppid}", {"label": "2-day Pro pass", "codes": "CODE1\nCODE2\nCODE1"}, 400)
         sub = self.post(paid_owner, f"partner-passes/{ppid}", {"label": "2-day Pro pass", "codes": "CODE-A1\nCODE-A2\nCODE-A3\nCODE-A4\nCODE-A5"})

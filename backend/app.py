@@ -961,25 +961,88 @@ class Product(Data):
         max_length=1000000, pattern=r"^data:image/jpeg;base64,[A-Za-z0-9+/]+=*$"
     )
     submit: bool
+    github_url: str = Field(default="", max_length=500)
+    linkedin_url: str = Field(default="", max_length=500)
+    whatsapp: str = Field(default="", max_length=40)
+    proof_note: str = Field(default="", max_length=600)
 
 
 class Website(Data):
     url: str = Field(min_length=8, max_length=2048)
 
 
+def notify_admin_listing_request(
+    product_name: str,
+    product_url: str,
+    owner_email: str,
+    github_url: str,
+    linkedin_url: str,
+    whatsapp: str,
+    note: str,
+):
+    api_key = (os.getenv("RESEND_API_KEY") or "").strip()
+    if not api_key:
+        return
+    to_email = (os.getenv("ADMIN_NOTIFY_EMAIL") or "janhavikolekar33@gmail.com").strip()
+    from_email = (os.getenv("RESEND_FROM_EMAIL") or "RankRush <onboarding@resend.dev>").strip()
+    body = (
+        f"New product approval request on RankRush\n\n"
+        f"Product: {product_name}\n"
+        f"Website: {product_url}\n"
+        f"Submitted by: {owner_email}\n"
+        f"GitHub: {github_url}\n"
+        f"LinkedIn: {linkedin_url}\n"
+        f"WhatsApp: {whatsapp}\n"
+        f"Note: {note or '-'}\n\n"
+        f"Review and approve or reject in the Admin panel -> Requests."
+    )
+    payload = json.dumps(
+        {
+            "from": from_email,
+            "to": [to_email],
+            "subject": f"RankRush approval request: {product_name}",
+            "text": body,
+        }
+    ).encode("utf-8")
+    try:
+        req_obj = urllib.request.Request(
+            "https://api.resend.com/emails",
+            data=payload,
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        urllib.request.urlopen(req_obj, timeout=6)
+    except Exception:
+        pass
+
+
 @app.post("/api/metadata")
 def metadata(data: Website, req: Request):
     with transaction(False) as db:
-        user(db, req)
-    if is_blocked_domain(str(data.url)):
-        raise HTTPException(
-            400,
-            "Major public websites cannot be listed here. Submit your own product domain.",
-        )
+        u = user(db, req)
+        if is_blocked_domain(str(data.url)):
+            raise HTTPException(
+                400,
+                "Major public websites cannot be listed here. Submit your own product domain.",
+            )
+        try:
+            normalized = normalize_url(str(data.url))
+        except FetchError:
+            normalized = ""
+        if normalized:
+            for existing in db.all("SELECT id,url FROM listings"):
+                if normalize_url(existing["url"]) == normalized:
+                    raise HTTPException(409, "This website is already listed.")
+        owner_email = u["email"]
     try:
-        return inspect(data.url)
+        info = inspect(data.url)
     except FetchError as exc:
         raise HTTPException(400, str(exc))
+    info["email_matches_domain"] = email_matches_domain(owner_email, str(data.url))
+    return info
 
 
 @app.post("/api/products")
@@ -1035,7 +1098,40 @@ def save(data: Product, req: Request):
         for existing in db.all("SELECT id,url FROM listings"):
             if existing["id"] != data.id and normalize_url(existing["url"]) == normalized:
                 raise HTTPException(409, "This website is already listed.")
-        status = "published" if data.submit else "draft"
+        owner = db.one("SELECT email,referred_by FROM people WHERE id=?", uid)
+        owner_email = owner["email"] if owner else ""
+        existing_ver = db.one("SELECT verified FROM product_verifications WHERE product=?", data.id or "")
+        already_verified = bool(existing_ver and existing_ver["verified"])
+        needs_approval = bool(
+            data.submit
+            and not already_verified
+            and not email_matches_domain(owner_email, website)
+        )
+        if needs_approval:
+            gh = data.github_url.strip()
+            li = data.linkedin_url.strip()
+            wa = data.whatsapp.strip()
+            wa_digits = re.sub(r"\D", "", wa)
+            require(
+                gh.startswith(("https://", "http://")),
+                "Work email is required for instant publishing. Add your GitHub profile or repo URL to request approval.",
+                400,
+            )
+            require(
+                li.startswith(("https://", "http://")),
+                "Add your LinkedIn profile URL to request approval.",
+                400,
+            )
+            require(
+                len(wa_digits) >= 7,
+                "Add a valid WhatsApp number so we can confirm ownership.",
+                400,
+            )
+        status = (
+            "pending_review"
+            if needs_approval
+            else ("published" if data.submit else "draft")
+        )
         pid = data.id or unique_slug(db, data.name)
         fields = (
             data.name,
@@ -1053,7 +1149,7 @@ def save(data: Product, req: Request):
             cur = db.query(
                 """UPDATE listings SET name=?,url=?,tagline=?,description=?,category=?,
                 pricing=?,logo=?,shot=?,preview=?,status=?,reason='',revision=revision+1
-                WHERE id=? AND owner=? AND status IN ('draft','rejected')""",
+                WHERE id=? AND owner=? AND status IN ('draft','rejected','pending_review')""",
                 *fields,
                 pid,
                 uid,
@@ -1067,11 +1163,40 @@ def save(data: Product, req: Request):
                 *fields,
                 now(),
             )
+        if needs_approval:
+            ensure_verification(db, pid, owner_email, website)
+            db.query(
+                """INSERT INTO listing_requests(product,owner,github_url,linkedin_url,whatsapp,note,status,created)
+                   VALUES(?,?,?,?,?,?,'pending',?)
+                   ON CONFLICT(product) DO UPDATE SET
+                     github_url=excluded.github_url,
+                     linkedin_url=excluded.linkedin_url,
+                     whatsapp=excluded.whatsapp,
+                     note=excluded.note,
+                     status='pending',
+                     created=excluded.created""",
+                pid,
+                uid,
+                data.github_url.strip(),
+                data.linkedin_url.strip(),
+                data.whatsapp.strip(),
+                data.proof_note.strip(),
+                now(),
+            )
+            notify_admin_listing_request(
+                data.name,
+                website,
+                owner_email,
+                data.github_url.strip(),
+                data.linkedin_url.strip(),
+                data.whatsapp.strip(),
+                data.proof_note.strip(),
+            )
+            return {"id": pid, "status": "pending_review", "requires_approval": True}
         if data.submit:
             db.query("UPDATE listings SET published=?,reason='' WHERE id=?", now(), pid)
             links_for(db, pid)
-            owner = db.one("SELECT email,referred_by FROM people WHERE id=?", uid)
-            ensure_verification(db, pid, owner["email"] if owner else "", website)
+            ensure_verification(db, pid, owner_email, website)
             if owner and owner["referred_by"]:
                 award(db, owner["referred_by"], "publish", 10, uid)
         return {"id": pid, "status": status}
@@ -1099,6 +1224,14 @@ def verify_product_ownership(pid: str, req: Request):
                 ON CONFLICT(product) DO UPDATE SET method='meta_tag',verified=1,updated=excluded.updated""",
                 pid, tok, now(),
             )
+            row = db.one("SELECT status,owner FROM listings WHERE id=?", pid)
+            if row and row["status"] == "pending_review":
+                db.query("UPDATE listings SET status='published',published=?,reason='' WHERE id=?", now(), pid)
+                db.query("UPDATE listing_requests SET status='approved' WHERE product=?", pid)
+                links_for(db, pid)
+                owner = db.one("SELECT referred_by FROM people WHERE id=?", row["owner"])
+                if owner and owner["referred_by"]:
+                    award(db, owner["referred_by"], "publish", 10, row["owner"])
         return {"verified": True, "method": "meta_tag", "token": tok}
     return {
         "verified": False,
@@ -1873,6 +2006,16 @@ def admin_overview(req: Request):
                GROUP BY pp.product, l.name, p.email, pp.label, pp.status
                ORDER BY l.name, pp.status"""
         )
+        listing_requests = db.all(
+            """SELECT lr.product, l.name AS product_name, l.url AS product_url,
+                      l.category, l.pricing, p.email AS owner_email, p.name AS owner_name,
+                      lr.github_url, lr.linkedin_url, lr.whatsapp, lr.note,
+                      lr.status, lr.created
+               FROM listing_requests lr
+               JOIN listings l ON l.id=lr.product
+               JOIN people p ON p.id=lr.owner
+               ORDER BY CASE lr.status WHEN 'pending' THEN 0 ELSE 1 END, lr.created DESC"""
+        )
         return {
             "summary": {
                 "total_users": len(users_out),
@@ -1883,12 +2026,57 @@ def admin_overview(req: Request):
                 "open_reports": open_reports,
                 "paid_orders": sum(1 for pay in payments_out if pay["status"] == "paid"),
                 "pending_passes": sum(int(b["count"]) for b in partner_batches if b["status"] == "pending"),
+                "pending_requests": sum(1 for r in listing_requests if r["status"] == "pending"),
             },
             "users": users_out,
             "products": products_out,
             "payments": payments_out,
             "partner_batches": partner_batches,
+            "listing_requests": listing_requests,
         }
+
+
+class AdminRejectRequestPayload(Data):
+    reason: str = Field(default="Ownership could not be verified.", max_length=400)
+
+
+@app.post("/api/admin/requests/{pid}/approve")
+def admin_approve_listing_request(pid: str, req: Request):
+    with transaction() as db:
+        u = user(db, req)
+        require(u["admin"], "Admin access required.", 403)
+        rec = db.one("SELECT id,owner,url FROM listings WHERE id=?", pid)
+        require(rec, "Product not found.", 404)
+        ts = now()
+        db.query("UPDATE listings SET status='published',published=?,reason='' WHERE id=?", ts, pid)
+        db.query("UPDATE listing_requests SET status='approved' WHERE product=?", pid)
+        existing = db.one("SELECT token FROM product_verifications WHERE product=?", pid)
+        tok = existing["token"] if existing else ("rr-" + secrets.token_hex(8))
+        db.query(
+            """INSERT INTO product_verifications(product,token,method,verified,updated) VALUES(?,?,'admin',1,?)
+               ON CONFLICT(product) DO UPDATE SET method='admin',verified=1,updated=excluded.updated""",
+            pid, tok, ts,
+        )
+        links_for(db, pid)
+        owner = db.one("SELECT referred_by FROM people WHERE id=?", rec["owner"])
+        if owner and owner["referred_by"]:
+            award(db, owner["referred_by"], "publish", 10, rec["owner"])
+        return {"id": pid, "status": "published", "verified": True}
+
+
+@app.post("/api/admin/requests/{pid}/reject")
+def admin_reject_listing_request(pid: str, data: AdminRejectRequestPayload, req: Request):
+    with transaction() as db:
+        u = user(db, req)
+        require(u["admin"], "Admin access required.", 403)
+        cur = db.query(
+            "UPDATE listings SET status='rejected',reason=? WHERE id=?",
+            data.reason.strip() or "Ownership could not be verified.",
+            pid,
+        )
+        require(cur.rowcount, "Product not found.", 404)
+        db.query("UPDATE listing_requests SET status='rejected' WHERE product=?", pid)
+        return {"id": pid, "status": "rejected"}
 
 
 class AdminVerifyPayload(Data):

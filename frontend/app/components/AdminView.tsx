@@ -13,6 +13,23 @@ type AdminSummary = {
   open_reports: number;
   paid_orders: number;
   pending_passes?: number;
+  pending_requests?: number;
+};
+
+type AdminListingRequest = {
+  product: string;
+  product_name: string;
+  product_url: string;
+  category: string;
+  pricing: string;
+  owner_email: string;
+  owner_name: string;
+  github_url: string;
+  linkedin_url: string;
+  whatsapp: string;
+  note: string;
+  status: string;
+  created: number;
 };
 
 type AdminPassBatch = {
@@ -71,6 +88,7 @@ type AdminOverview = {
   products: AdminProduct[];
   payments: AdminPayment[];
   partner_batches?: AdminPassBatch[];
+  listing_requests?: AdminListingRequest[];
 };
 
 export function AdminView({
@@ -84,7 +102,7 @@ export function AdminView({
   onModerate: (p: Full, action: "dismiss" | "hide", reason: string) => void;
   onRefreshState: () => Promise<void>;
 }) {
-  const [tab, setTab] = useState<"users" | "products" | "passes" | "payments" | "reports">("users");
+  const [tab, setTab] = useState<"users" | "products" | "requests" | "passes" | "payments" | "reports">("users");
   const [data, setData] = useState<AdminOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
@@ -184,6 +202,7 @@ export function AdminView({
             [
               ["users", `Users (${s?.total_users ?? 0})`],
               ["products", `Products (${s?.published_products ?? 0})`],
+              ["requests", `Requests (${s?.pending_requests ?? 0})`],
               ["passes", `Passes (${s?.pending_passes ?? 0})`],
               ["payments", `Payments (${s?.paid_orders ?? 0})`],
               ["reports", `Reports (${session.queue.length})`],
@@ -365,6 +384,101 @@ export function AdminView({
                   </td>
                 </tr>
               ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {tab === "requests" && data && (
+        <div className="rr-dash-table-card rr-table-wrap">
+          <table className="rr-compare-table">
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th>Owner</th>
+                <th>Proof of ownership</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(data.listing_requests || []).map((r) => (
+                <tr key={r.product}>
+                  <td>
+                    <strong>{r.product_name}</strong>
+                    <div className="rr-muted-line">
+                      <a href={r.product_url} target="_blank" rel="noopener noreferrer">
+                        {r.product_url}
+                      </a>
+                    </div>
+                  </td>
+                  <td>
+                    <strong>{r.owner_name}</strong>
+                    <div className="rr-muted-line">{r.owner_email}</div>
+                  </td>
+                  <td>
+                    <div style={{ display: "grid", gap: 4, fontSize: 13 }}>
+                      <a href={r.github_url} target="_blank" rel="noopener noreferrer">
+                        GitHub: {r.github_url}
+                      </a>
+                      <a href={r.linkedin_url} target="_blank" rel="noopener noreferrer">
+                        LinkedIn: {r.linkedin_url}
+                      </a>
+                      <span>WhatsApp: {r.whatsapp}</span>
+                      {r.note && <span className="rr-muted-line">Note: {r.note}</span>}
+                    </div>
+                  </td>
+                  <td>
+                    <span className={`rr-chip ${r.status === "approved" ? "rr-chip-premium" : ""}`}>
+                      {r.status}
+                    </span>
+                  </td>
+                  <td>
+                    {r.status === "pending" ? (
+                      <div className="rr-btn-row">
+                        <button
+                          type="button"
+                          className="rr-btn rr-btn-accent rr-btn-xs"
+                          disabled={working}
+                          onClick={() =>
+                            act(
+                              () => api(`admin/requests/${r.product}/approve`, {}),
+                              `${r.product_name} approved and published as Verified.`,
+                            )
+                          }
+                        >
+                          Approve &amp; Verify
+                        </button>
+                        <button
+                          type="button"
+                          className="rr-btn rr-btn-outline rr-btn-xs"
+                          disabled={working}
+                          onClick={() =>
+                            act(
+                              () =>
+                                api(`admin/requests/${r.product}/reject`, {
+                                  reason: "Ownership could not be verified.",
+                                }),
+                              `${r.product_name} request rejected.`,
+                            )
+                          }
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="rr-muted-line">{formatDate(r.created)}</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+              {!(data.listing_requests || []).length && (
+                <tr>
+                  <td colSpan={5} className="rr-muted-line">
+                    No approval requests yet.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>

@@ -16,11 +16,37 @@ import {
   type Full,
 } from "../types";
 
+const FREE_EMAILS = new Set([
+  "gmail.com",
+  "googlemail.com",
+  "yahoo.com",
+  "outlook.com",
+  "hotmail.com",
+  "icloud.com",
+  "proton.me",
+  "protonmail.com",
+  "aol.com",
+  "live.com",
+]);
+
+function checkDomainMatch(email: string, rawUrl: string): boolean {
+  if (!email || !email.includes("@") || !rawUrl) return false;
+  const mailDom = email.split("@")[1].trim().toLowerCase();
+  if (!mailDom || FREE_EMAILS.has(mailDom)) return false;
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase().replace(/^www\./, "");
+    return Boolean(host && (host === mailDom || host.endsWith("." + mailDom)));
+  } catch {
+    return false;
+  }
+}
+
 export function EditorModal({
   initial,
   prefillUrl,
   prefillCategory,
   isPremium,
+  userEmail,
   save,
   busy,
 }: {
@@ -28,6 +54,7 @@ export function EditorModal({
   prefillUrl?: string;
   prefillCategory?: string;
   isPremium?: boolean;
+  userEmail?: string;
   save: (data: any) => void;
   busy: boolean;
 }) {
@@ -47,17 +74,30 @@ export function EditorModal({
   const [error, setError] = useState("");
   const [fetching, setFetching] = useState(false);
   const [fetched, setFetched] = useState(false);
+  const [serverEmailMatch, setServerEmailMatch] = useState<boolean | null>(null);
+  const [typedUrl, setTypedUrl] = useState(initial?.url || prefillUrl || "");
   const [preview, setPreview] = useState<any>(null);
   const form = useRef<HTMLFormElement>(null);
   const autoFetchedRef = useRef(false);
 
+  const emailMatches =
+    serverEmailMatch !== null
+      ? serverEmailMatch
+      : checkDomainMatch(userEmail || "", typedUrl);
+  const needsApproval =
+    !initial?.is_verified && Boolean(typedUrl) && !emailMatches;
+
   async function fetchDetails(rawUrl: string) {
     const trimmed = rawUrl.trim();
     if (!trimmed || fetching) return;
+    setTypedUrl(trimmed);
     setFetching(true);
     setError("");
     try {
       const info = await api("metadata", { url: trimmed });
+      if (typeof info.email_matches_domain === "boolean") {
+        setServerEmailMatch(info.email_matches_domain);
+      }
       for (const key of ["name", "tagline", "description"]) {
         const field = form.current?.elements.namedItem(key) as
           | HTMLInputElement
@@ -76,7 +116,9 @@ export function EditorModal({
     } catch (problem: any) {
       setError(
         problem.message +
-          " You can enter details manually, but the website must be reachable to publish.",
+          (String(problem.message || "").toLowerCase().includes("already listed")
+            ? ""
+            : " You can enter details manually, but the website must be reachable to publish."),
       );
     } finally {
       setFetching(false);
@@ -132,6 +174,10 @@ export function EditorModal({
             pattern="https://.+"
             defaultValue={startUrl}
             placeholder="https://yourproduct.com"
+            onChange={(e) => {
+              setTypedUrl(e.currentTarget.value);
+              setServerEmailMatch(null);
+            }}
             onBlur={(e) => {
               if (e.currentTarget.value && e.currentTarget.value !== initial?.url) {
                 fetchDetails(e.currentTarget.value);
@@ -271,6 +317,56 @@ export function EditorModal({
           </div>
         )}
 
+        {needsApproval && (
+          <div className="rr-alert rr-alert-note" style={{ display: "grid", gap: 10 }}>
+            <strong>Request approval (non-work email detected)</strong>
+            <small>
+              Your signed-in email ({userEmail}) does not match this product domain.
+              Add proof of ownership below so we can approve and publish your listing
+              (or verify automatically later with a meta tag in Dashboard).
+            </small>
+            <label className="rr-label">
+              GitHub profile or repo URL
+              <input
+                name="github_url"
+                type="url"
+                required
+                pattern="https?://.+"
+                placeholder="https://github.com/yourname/yourrepo"
+              />
+            </label>
+            <label className="rr-label">
+              LinkedIn profile URL
+              <input
+                name="linkedin_url"
+                type="url"
+                required
+                pattern="https?://.+"
+                placeholder="https://linkedin.com/in/yourname"
+              />
+            </label>
+            <label className="rr-label">
+              WhatsApp number
+              <input
+                name="whatsapp"
+                type="tel"
+                required
+                minLength={7}
+                maxLength={40}
+                placeholder="+91 98765 43210"
+              />
+            </label>
+            <label className="rr-label">
+              Short note (optional)
+              <input
+                name="proof_note"
+                maxLength={600}
+                placeholder="Anything else confirming you built this product"
+              />
+            </label>
+          </div>
+        )}
+
         <label className="rr-check">
           <input type="checkbox" required />
           <span>I built this product or have permission to list it.</span>
@@ -300,8 +396,9 @@ export function EditorModal({
             {preview.url} · {preview.pricing} · {preview.category}
           </small>
           <p className="rr-alert rr-alert-note">
-            Publishing puts your product live immediately and generates unique
-            referral links for X, LinkedIn, Reddit, WhatsApp and direct sharing.
+            {needsApproval
+              ? "Because your email does not match the product domain, this listing will be saved for Admin approval and will appear on the leaderboard once verified."
+              : "Publishing puts your product live immediately and generates unique referral links for X, LinkedIn, Reddit, WhatsApp and direct sharing."}
           </p>
           <div className="rr-btn-row">
             <button
@@ -325,7 +422,7 @@ export function EditorModal({
               className="rr-btn rr-btn-accent"
               onClick={() => save({ ...preview, submit: true })}
             >
-              Publish Product
+              {needsApproval ? "Request approval" : "Publish Product"}
             </button>
           </div>
         </div>

@@ -106,3 +106,15 @@ CREATE TABLE IF NOT EXISTS partner_passes (
  claimed_by TEXT, claimed_at BIGINT, created BIGINT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS partner_passes_by_product ON partner_passes(product, status);
+
+CREATE TABLE IF NOT EXISTS listing_requests (
+  product TEXT PRIMARY KEY REFERENCES listings(id),
+  owner TEXT NOT NULL REFERENCES people(id),
+  github_url TEXT NOT NULL DEFAULT '',
+  linkedin_url TEXT NOT NULL DEFAULT '',
+  whatsapp TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending',
+  created BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS listing_requests_by_status ON listing_requests(status, created);

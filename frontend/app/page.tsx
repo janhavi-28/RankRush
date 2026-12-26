@@ -1175,6 +1175,7 @@ export default function App() {
               prefillUrl={prefill.url}
               prefillCategory={prefill.category}
               isPremium={isPremium}
+              userEmail={user?.email}
               busy={busy}
               save={(p) =>
                 run(async () => {
@@ -1195,7 +1196,14 @@ export default function App() {
                   }
                   await refresh();
                   closeModal();
-                  setPage("Discover");
+                  if (saved?.status === "pending_review") {
+                    setPage("Dashboard");
+                    setNotice(
+                      "Approval request submitted. Your product will appear on the leaderboard once verified by Admin (or via meta tag in Dashboard).",
+                    );
+                  } else {
+                    setPage("Discover");
+                  }
                 })
               }
             />
