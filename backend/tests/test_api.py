@@ -390,8 +390,9 @@ class Journey(unittest.TestCase):
         self.assertTrue(self.state(comp)["plan"]["is_premium"])
 
     def test_verification_and_admin_overview(self):
-        # Blocked major domain rejected
+        # Blocked major domain rejected immediately on both metadata fetch and publish
         user_c = self.login(self.client(), "indie")
+        self.post(user_c, "metadata", {"url": "https://google.com"}, 400)
         self.post(user_c, "products", dict(PRODUCT, url="https://google.com"), 400)
         # Non-matching email product starts unverified, then verifies via meta tag
         pid = self.post(user_c, "products", dict(PRODUCT, url="https://indietool.net"))["id"]

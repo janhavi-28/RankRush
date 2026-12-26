@@ -971,6 +971,11 @@ class Website(Data):
 def metadata(data: Website, req: Request):
     with transaction(False) as db:
         user(db, req)
+    if is_blocked_domain(str(data.url)):
+        raise HTTPException(
+            400,
+            "Major public websites cannot be listed here. Submit your own product domain.",
+        )
     try:
         return inspect(data.url)
     except FetchError as exc:
