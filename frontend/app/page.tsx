@@ -1028,7 +1028,7 @@ export default function App() {
                     onClick={startRazorpayUpgrade}
                   >
                     {(session?.premium_spots_left ?? 1) <= 0
-                      ? `All ${session?.premium_spot_limit ?? 12} Premium spots full — Waitlist open`
+                      ? `All ${session?.premium_spot_limit ?? 10} Premium spots full — Waitlist open`
                       : plan?.payment_configured
                         ? `Upgrade to Paid Premium — $${priceUsd}/mo`
                         : `Paid Premium ($${priceUsd}/mo) — Razorpay off`}

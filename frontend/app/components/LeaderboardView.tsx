@@ -87,13 +87,13 @@ export function LeaderboardView({
 
   const allProducts = session?.products || [];
   const premiumSpots = session?.premium_spots || [];
-  const spotLimit = session?.premium_spot_limit ?? 12;
+  const spotLimit = session?.premium_spot_limit ?? 10;
   const spotsLeft =
     session?.premium_spots_left ?? Math.max(0, spotLimit - premiumSpots.length);
   const leftSpots = premiumSpots.filter((_, idx) => idx % 2 === 0);
   const rightSpots = premiumSpots.filter((_, idx) => idx % 2 === 1);
-  const leftSlots = Array.from({ length: 6 }, (_, i) => leftSpots[i] ?? null);
-  const rightSlots = Array.from({ length: 6 }, (_, i) => rightSpots[i] ?? null);
+  const leftSlots = Array.from({ length: 5 }, (_, i) => leftSpots[i] ?? null);
+  const rightSlots = Array.from({ length: 5 }, (_, i) => rightSpots[i] ?? null);
   const priceUsd = session?.plan?.price_usd ?? 29;
   const claimPoints = session?.claim_top ? session.claim_top[tab] : 1;
 

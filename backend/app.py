@@ -306,7 +306,7 @@ def analytics_status(db, uid: str):
 
 
 PREMIUM_PRICE_USD = int(os.getenv("PREMIUM_PRICE_USD", "29") or "29")
-PREMIUM_SPOT_LIMIT = 12
+PREMIUM_SPOT_LIMIT = 10
 
 
 def razorpay_creds():
