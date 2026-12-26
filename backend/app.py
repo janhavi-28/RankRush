@@ -1202,6 +1202,39 @@ def save(data: Product, req: Request):
         return {"id": pid, "status": status}
 
 
+@app.delete("/api/products/{pid}")
+def delete_product(pid: str, req: Request):
+    with transaction() as db:
+        u = user(db, req)
+        rec = db.one("SELECT id,owner FROM listings WHERE id=?", pid)
+        require(rec, "Product not found.", 404)
+        require(rec["owner"] == u["id"] or u["admin"], "You can only delete your own product.", 403)
+        db.query(
+            "DELETE FROM activity_geo WHERE activity_id IN (SELECT id FROM activity WHERE product=?)",
+            pid,
+        )
+        for tbl in (
+            "activity",
+            "decisions",
+            "links",
+            "reviews",
+            "reports",
+            "moderation_actions",
+            "rank_history",
+            "card_styles",
+            "featured",
+            "custom_domains",
+            "preview_settings",
+            "preview_overrides",
+            "product_verifications",
+            "partner_passes",
+            "listing_requests",
+        ):
+            db.query(f"DELETE FROM {tbl} WHERE product=?", pid)
+        db.query("DELETE FROM listings WHERE id=?", pid)
+        return {"deleted": True, "id": pid}
+
+
 @app.post("/api/products/{pid}/verify")
 def verify_product_ownership(pid: str, req: Request):
     with transaction() as db:

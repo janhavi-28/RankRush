@@ -765,6 +765,7 @@ export function DashboardView({
   onUnlockFeatured,
   onVerifyProduct,
   onSubmitPasses,
+  onDeleteProduct,
   onSavePreview,
   onUpgrade,
   onNavigate,
@@ -781,6 +782,7 @@ export function DashboardView({
   onUnlockFeatured: (p: Full) => void;
   onVerifyProduct?: (p: Full) => void;
   onSubmitPasses?: (pid: string, label: string, codes: string) => void;
+  onDeleteProduct?: (p: Full) => void;
   onSaveDomain?: (pid: string, domain: string) => void;
   onVerifyDomain?: (pid: string) => void;
   onSavePreview: (
@@ -811,7 +813,7 @@ export function DashboardView({
     ? session.mine.find((item) => item.id === selectedId)
     : undefined;
 
-  if (selectedProduct && selectedProduct.status === "published") {
+  if (isPremium && selectedProduct && selectedProduct.status === "published") {
     return (
       <ProductDashboardDetail
         p={selectedProduct}
@@ -868,6 +870,19 @@ export function DashboardView({
         </div>
       </div>
 
+      {!isPremium && (
+        <section className="rr-kpi-grid" aria-label="Your points summary">
+          <div className="rr-kpi-card">
+            <span>Available points</span>
+            <strong>{formatNumber(stats.balance)}</strong>
+          </div>
+          <div className="rr-kpi-card">
+            <span>Lifetime points</span>
+            <strong>{formatNumber(stats.lifetime)}</strong>
+          </div>
+        </section>
+      )}
+
       <section className="rr-dash-section">
         <div className="rr-dash-section-head">
           <h2>
@@ -875,7 +890,9 @@ export function DashboardView({
             {isPremium ? "" : ` / ${freeLimit}`})
           </h2>
           <span className="rr-muted-line">
-            Select View beside a product to open its dashboard and graphs
+            {isPremium
+              ? "Select View beside a product to open its dashboard and graphs"
+              : "Free dashboard shows your points and lets you manage or delete products"}
           </span>
         </div>
 
@@ -934,7 +951,7 @@ export function DashboardView({
                     </span>
                   </span>
                   <div className="rr-dash-row-actions">
-                    {p.status === "published" ? (
+                    {isPremium && p.status === "published" ? (
                       <button
                         type="button"
                         className="rr-btn rr-btn-accent rr-btn-sm"
@@ -946,7 +963,8 @@ export function DashboardView({
                         View
                       </button>
                     ) : (
-                      p.status !== "suspended" && (
+                      p.status !== "suspended" &&
+                      p.status !== "published" && (
                         <button
                           type="button"
                           className="rr-btn rr-btn-outline rr-btn-sm"
@@ -955,6 +973,20 @@ export function DashboardView({
                           Edit draft
                         </button>
                       )
+                    )}
+                    {onDeleteProduct && (
+                      <button
+                        type="button"
+                        className="rr-btn rr-btn-outline rr-btn-sm"
+                        disabled={busy}
+                        onClick={() => {
+                          if (window.confirm(`Delete "${p.name}"? This cannot be undone.`)) {
+                            onDeleteProduct(p);
+                          }
+                        }}
+                      >
+                        Delete
+                      </button>
                     )}
                   </div>
                 </div>

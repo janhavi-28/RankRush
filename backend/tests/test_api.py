@@ -506,3 +506,16 @@ class Journey(unittest.TestCase):
         dis = self.post(admin, f"admin/partner-passes/{ppid}/disable", {})
         self.assertEqual(dis["disabled"], 4)
         self.assertEqual(len(free_owner.get("/api/partner-passes").json()["available"]), 0)
+
+    def test_delete_product_ownership_and_cleanup(self):
+        owner = self.login(self.client(), "delowner")
+        other = self.login(self.client(), "delother")
+        pid = self.post(owner, "products", dict(PRODUCT, name="TempApp", url="https://tempapp.example.org"))["id"]
+        # Non-owner cannot delete
+        r_bad = other.delete(f"/api/products/{pid}", headers={"X-RankRush": "1"})
+        self.assertEqual(r_bad.status_code, 403)
+        # Owner deletes cleanly
+        r_ok = owner.delete(f"/api/products/{pid}", headers={"X-RankRush": "1"})
+        self.assertEqual(r_ok.status_code, 200)
+        self.assertTrue(r_ok.json()["deleted"])
+        self.assertEqual(len(self.state(owner)["mine"]), 0)

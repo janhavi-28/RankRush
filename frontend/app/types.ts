@@ -265,13 +265,15 @@ export function cardInlineStyle(cs?: CardStyle | null): React.CSSProperties | un
   return Object.keys(style).length ? style : undefined;
 }
 
-export async function api(path: string, data?: unknown) {
+export async function api(path: string, data?: unknown, method?: string) {
   const r = await fetch("/api/" + path, {
     cache: "no-store",
     headers: { "Content-Type": "application/json", "X-RankRush": "1" },
     ...(data !== undefined
-      ? { method: "POST", body: JSON.stringify(data) }
-      : {}),
+      ? { method: method || "POST", body: JSON.stringify(data) }
+      : method
+        ? { method }
+        : {}),
   });
   const body = await r.json().catch(() => null);
   if (!r.ok)
