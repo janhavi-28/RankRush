@@ -8,6 +8,7 @@ import { Header } from "./components/Header";
 import { LeaderboardView } from "./components/LeaderboardView";
 import { TodayRankingView } from "./components/TodayRankingView";
 import { DashboardView } from "./components/DashboardView";
+import { AdminView } from "./components/AdminView";
 import { EditorModal } from "./components/EditorModal";
 import { Logo } from "./components/Logo";
 import {
@@ -660,6 +661,17 @@ export default function App() {
                 setNotice(`${item.name} is now featured for 48 hours.`);
               })
             }
+            onVerifyProduct={(item) =>
+              run(async () => {
+                const res = await api(`products/${item.id}/verify`, {});
+                await refresh();
+                setNotice(
+                  res.verified
+                    ? `${item.name} is now verified.`
+                    : res.detail || "Verification meta tag not found yet.",
+                );
+              })
+            }
             onSaveDomain={(pid, domain) =>
               run(async () => {
                 await api("premium/domain/" + pid, { domain });
@@ -891,130 +903,19 @@ export default function App() {
         )}
 
         {page === "Reports" && user?.admin && session ? (
-          <div className="rr-secondary-page">
-            <div className="rr-page-heading">
-              <div>
-                <span className="rr-eyebrow">Admin</span>
-                <h1>Admin controls</h1>
-                <p>
-                  Manage reported products and Paid Premium account status while
-                  billing keys are not connected.
-                </p>
-              </div>
-            </div>
-
-            <section className="rr-panel">
-              <h3>Manage Paid Premium status</h3>
-              <form
-                className="rr-admin-plan-form"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const fd = new FormData(e.currentTarget);
-                  run(async () => {
-                    await api("admin/plan", {
-                      email: String(fd.get("email") || ""),
-                      plan: String(fd.get("plan") || "premium"),
-                      days: Number(fd.get("days") || 30),
-                    });
-                    await refresh();
-                    setNotice("Subscription plan updated.");
-                  });
-                }}
-              >
-                <input
-                  name="email"
-                  type="email"
-                  required
-                  placeholder="user@example.com"
-                />
-                <select name="plan" defaultValue="premium">
-                  <option value="premium">Premium</option>
-                  <option value="free">Free</option>
-                </select>
-                <input
-                  name="days"
-                  type="number"
-                  min={1}
-                  max={365}
-                  defaultValue={30}
-                />
-                <button type="submit" className="rr-btn rr-btn-accent rr-btn-sm" disabled={busy}>
-                  Update plan
-                </button>
-              </form>
-            </section>
-
-            <h3 className="rr-mt">Reported products</h3>
-            {!session.queue.length && (
-              <section className="rr-panel rr-mt-sm">
-                <p>No open product reports.</p>
-              </section>
-            )}
-            {session.queue.map((p) => (
-              <form
-                className="rr-panel"
-                key={p.id}
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const reason = new FormData(e.currentTarget).get("reason");
-                  const action =
-                    (e.nativeEvent as SubmitEvent).submitter?.id ===
-                    "hide-" + p.id
-                      ? "hide"
-                      : "dismiss";
-                  run(async () => {
-                    await api("moderate/" + p.id, { reason, action });
-                    await refresh();
-                  });
-                }}
-              >
-                <div className="rr-panel-head">
-                  <Logo p={p} size="md" />
-                  <div className="rr-panel-head-info">
-                    <h3>{p.name}</h3>
-                    <span className="rr-muted-line">
-                      {p.tagline} · {p.pricing} · {p.category}
-                    </span>
-                  </div>
-                </div>
-                <p>{p.description}</p>
-                <p className="rr-alert rr-alert-error">
-                  {p.report_count} report(s): {p.report_reason}
-                </p>
-                <a
-                  className="rr-ext-link"
-                  target="_blank"
-                  rel="noreferrer"
-                  href={p.url}
-                >
-                  {p.url}
-                </a>
-                <img className="rr-detail-shot" src={p.shot} alt="Product screenshot" />
-                <label className="rr-label">
-                  Moderation reason
-                  <input name="reason" maxLength={400} required />
-                </label>
-                <div className="rr-btn-row">
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    id={"dismiss-" + p.id}
-                    className="rr-btn rr-btn-accent rr-btn-sm"
-                  >
-                    Dismiss reports
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    id={"hide-" + p.id}
-                    className="rr-btn rr-btn-outline rr-btn-sm"
-                  >
-                    Hide product
-                  </button>
-                </div>
-              </form>
-            ))}
-          </div>
+          <AdminView
+            session={session}
+            busy={busy}
+            onModerate={(p, action, reason) =>
+              run(async () => {
+                await api("moderate/" + p.id, { reason, action });
+                await refresh();
+              })
+            }
+            onRefreshState={async () => {
+              await refresh();
+            }}
+          />
         ) : null}
       </main>
 

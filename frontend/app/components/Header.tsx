@@ -22,7 +22,7 @@ export function Header({
     { id: "Discover", label: "Leaderboard" },
     { id: "Dashboard", label: "Dashboard" },
     { id: "Rewards", label: "Rewards" },
-    ...(user?.admin ? [{ id: "Reports", label: "Reports" }] : []),
+    ...(user?.admin ? [{ id: "Reports", label: "Admin" }] : []),
   ];
 
   return (

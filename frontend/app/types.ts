@@ -114,6 +114,7 @@ export type Product = {
   is_owner?: boolean;
   card_style?: CardStyle | null;
   is_featured?: boolean;
+  is_verified?: boolean;
   owner_premium?: boolean;
   custom_domain?: string;
   show_watermark?: boolean;
@@ -141,6 +142,9 @@ export type Full = Product & {
   metrics: { kind: string; n: number }[];
   series_24h?: TimeSeries;
   series_7d?: TimeSeries;
+  is_verified?: boolean;
+  verification_token?: string;
+  verification_method?: string;
   sources?: { channel: string; n: number }[];
   reviews: { name: string; body: string; rating: number }[];
   customization_until?: number;

@@ -388,3 +388,37 @@ class Journey(unittest.TestCase):
             self.post(comp, "code", {"email": "janhavikolekar33@gmail.com"})
         self.post(comp, "login", {"email": "janhavikolekar33@gmail.com", "code": web.codes["janhavikolekar33@gmail.com"][0], "name": "Janhavi", "role": "Founder"})
         self.assertTrue(self.state(comp)["plan"]["is_premium"])
+
+    def test_verification_and_admin_overview(self):
+        # Blocked major domain rejected
+        user_c = self.login(self.client(), "indie")
+        self.post(user_c, "products", dict(PRODUCT, url="https://google.com"), 400)
+        # Non-matching email product starts unverified, then verifies via meta tag
+        pid = self.post(user_c, "products", dict(PRODUCT, url="https://indietool.net"))["id"]
+        mine = self.state(user_c)["mine"][0]
+        self.assertFalse(mine["is_verified"])
+        tok = mine["verification_token"]
+        with patch.object(web, "fetch", side_effect=lambda url, limit: (url, "text/html", f'<meta name="rankrush-verify" content="{tok}">'.encode())):
+            res = self.post(user_c, f"products/{pid}/verify", {})
+            self.assertTrue(res["verified"])
+            self.assertEqual(res["method"], "meta_tag")
+        # Work email domain match auto-verifies
+        corp = self.client()
+        with patch("builtins.print"):
+            self.post(corp, "code", {"email": "owner@mybrand.example.org"})
+        self.post(corp, "login", {"email": "owner@mybrand.example.org", "code": web.codes["owner@mybrand.example.org"][0], "name": "Corp", "role": "Founder"})
+        cpid = self.post(corp, "products", dict(PRODUCT, name="MyBrand", url="https://mybrand.example.org"))["id"]
+        self.assertTrue(self.state(corp)["mine"][0]["is_verified"])
+        self.assertEqual(self.state(corp)["mine"][0]["verification_method"], "email_domain")
+        # Non-admin blocked from admin overview
+        self.assertEqual(user_c.get("/api/admin/overview").status_code, 403)
+        # Admin can read overview, toggle verify, and toggle status
+        admin = self.login(self.client(), "superadmin")
+        with storage.transaction() as db:
+            db.query("UPDATE people SET admin=1 WHERE email=?", "superadmin@example.org")
+        ov = admin.get("/api/admin/overview").json()
+        self.assertGreaterEqual(ov["summary"]["total_users"], 3)
+        self.assertEqual(ov["summary"]["verified_products"], 2)
+        self.assertEqual(len(ov["users"]), ov["summary"]["total_users"])
+        self.assertTrue(self.post(admin, f"admin/products/{cpid}/verify", {"verified": False})["verified"] is False)
+        self.assertEqual(self.post(admin, f"admin/products/{pid}/status", {"status": "suspended"})["status"], "suspended")

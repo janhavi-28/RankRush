@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ArrowUpRight,
   Award,
+  BadgeCheck,
   Check,
   Copy,
   Eye,
@@ -107,6 +108,7 @@ function ProductDashboardDetail({
   onUnlockCustomize,
   onOpenCustomize,
   onUnlockFeatured,
+  onVerifyProduct,
   onSavePreview,
   onUpgrade,
   onNavigate,
@@ -123,6 +125,7 @@ function ProductDashboardDetail({
   onUnlockCustomize: (p: Full) => void;
   onOpenCustomize: (p: Full) => void;
   onUnlockFeatured: (p: Full) => void;
+  onVerifyProduct?: (p: Full) => void;
   onSavePreview: (
     pid: string,
     bg: string,
@@ -304,6 +307,12 @@ function ProductDashboardDetail({
         <div className="rr-dash-product-banner-info">
           <div className="rr-dash-title-wrap">
             <h1>{p.name}</h1>
+            {p.is_verified && (
+              <span className="rr-verified-pill">
+                <BadgeCheck size={13} aria-hidden="true" />
+                <span>Verified</span>
+              </span>
+            )}
             <span className="rr-chip">
               {p.status
                 .replace("_", " ")
@@ -502,6 +511,48 @@ function ProductDashboardDetail({
             </div>
           </div>
 
+          {!p.is_verified && p.verification_token && onVerifyProduct && (
+            <div className="rr-dash-prem-section">
+              <div className="rr-dash-prem-head">
+                <h4>Ownership verification</h4>
+                <span className="rr-chip rr-chip-muted">Unverified</span>
+              </div>
+              <p className="rr-muted-line">
+                Add this meta tag to your website&apos;s <code>&lt;head&gt;</code>{" "}
+                (or sign in with your company domain email) to earn the{" "}
+                <strong>Verified</strong> badge.
+              </p>
+              <div className="rr-copy-bar">
+                <input
+                  type="text"
+                  readOnly
+                  value={`<meta name="rankrush-verify" content="${p.verification_token}" />`}
+                  aria-label="Ownership verification meta tag"
+                />
+                <button
+                  type="button"
+                  className="rr-btn rr-btn-outline rr-btn-sm"
+                  onClick={() =>
+                    onCopy(
+                      `verify-${p.id}`,
+                      `<meta name="rankrush-verify" content="${p.verification_token}" />`,
+                    )
+                  }
+                >
+                  <span>{copied === `verify-${p.id}` ? "Copied" : "Copy tag"}</span>
+                </button>
+                <button
+                  type="button"
+                  className="rr-btn rr-btn-accent rr-btn-sm"
+                  disabled={busy}
+                  onClick={() => onVerifyProduct(p)}
+                >
+                  Verify now
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="rr-dash-prem-section">
             <div className="rr-dash-prem-head">
               <h4>Social preview colors &amp; watermark</h4>
@@ -647,6 +698,7 @@ export function DashboardView({
   onUnlockCustomize,
   onOpenCustomize,
   onUnlockFeatured,
+  onVerifyProduct,
   onSavePreview,
   onUpgrade,
   onNavigate,
@@ -661,6 +713,7 @@ export function DashboardView({
   onUnlockCustomize: (p: Full) => void;
   onOpenCustomize: (p: Full) => void;
   onUnlockFeatured: (p: Full) => void;
+  onVerifyProduct?: (p: Full) => void;
   onSaveDomain?: (pid: string, domain: string) => void;
   onVerifyDomain?: (pid: string) => void;
   onSavePreview: (
@@ -709,6 +762,7 @@ export function DashboardView({
         onUnlockCustomize={onUnlockCustomize}
         onOpenCustomize={onOpenCustomize}
         onUnlockFeatured={onUnlockFeatured}
+        onVerifyProduct={onVerifyProduct}
         onSavePreview={onSavePreview}
         onUpgrade={onUpgrade}
         onNavigate={onNavigate}

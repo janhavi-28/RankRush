@@ -214,6 +214,62 @@ def record_geo(db, activity_id: str, req: Request):
         )
 
 
+BLOCKED_DOMAINS = {
+    "google.com", "youtube.com", "youtu.be", "facebook.com", "instagram.com",
+    "x.com", "twitter.com", "amazon.com", "amazon.in", "apple.com",
+    "microsoft.com", "github.com", "linkedin.com", "reddit.com",
+    "wikipedia.org", "netflix.com", "openai.com", "meta.com", "tiktok.com",
+    "whatsapp.com", "gmail.com", "yahoo.com",
+}
+FREE_EMAIL_DOMAINS = {
+    "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com",
+    "yahoo.com", "icloud.com", "me.com", "proton.me", "protonmail.com",
+    "zoho.com", "aol.com", "mail.com",
+}
+
+
+def root_domain(url_or_host: str) -> str:
+    host = (urlparse(url_or_host).hostname if "://" in url_or_host else url_or_host) or ""
+    return host.lower().strip(".").removeprefix("www.")
+
+
+def is_blocked_domain(url: str) -> bool:
+    host = root_domain(url)
+    return any(host == d or host.endswith("." + d) for d in BLOCKED_DOMAINS)
+
+
+def email_matches_domain(email: str, url: str) -> bool:
+    if "@" not in (email or ""):
+        return False
+    mail_dom = email.split("@", 1)[1].strip().lower()
+    if mail_dom in FREE_EMAIL_DOMAINS:
+        return False
+    site_dom = root_domain(url)
+    return bool(site_dom and (site_dom == mail_dom or site_dom.endswith("." + mail_dom)))
+
+
+def ensure_verification(db, pid: str, owner_email: str, url: str):
+    existing = db.one("SELECT product,token,method,verified FROM product_verifications WHERE product=?", pid)
+    if existing and existing["verified"]:
+        return existing
+    if email_matches_domain(owner_email, url):
+        tok = existing["token"] if existing else ("rr-" + secrets.token_hex(8))
+        db.query(
+            """INSERT INTO product_verifications(product,token,method,verified,updated) VALUES(?,?,'email_domain',1,?)
+            ON CONFLICT(product) DO UPDATE SET method='email_domain',verified=1,updated=excluded.updated""",
+            pid, tok, now(),
+        )
+        return {"product": pid, "token": tok, "method": "email_domain", "verified": 1}
+    if not existing:
+        tok = "rr-" + secrets.token_hex(8)
+        db.query(
+            "INSERT INTO product_verifications(product,token,method,verified,updated) VALUES(?,?,'',0,?)",
+            pid, tok, now(),
+        )
+        return {"product": pid, "token": tok, "method": "", "verified": 0}
+    return existing
+
+
 def free_premium_emails():
     raw = os.getenv("FREE_PREMIUM_EMAILS", "janhavikolekar33@gmail.com")
     return {e.strip().lower() for e in raw.split(",") if e.strip()}
@@ -643,10 +699,15 @@ def state(req: Request, resp: Response):
             r["product"]: r
             for r in db.all("SELECT product,bg,accent,show_watermark,updated FROM preview_settings")
         }
+        ver_map = {
+            r["product"]: r
+            for r in db.all("SELECT product,token,method,verified FROM product_verifications")
+        }
         for row in rows:
             pid = row["id"]
             owner_id = row["owner"]
             is_owner_prem = owner_id in premium_owners
+            row["is_verified"] = bool((ver_map.get(pid) or {}).get("verified"))
             row["points_week"] = int(row["points"] or 0)
             row["points_all"] = int(row["points_all"] or 0)
             row["points_today"] = int(row["points_today"] or 0)
@@ -778,6 +839,10 @@ def state(req: Request, resp: Response):
                 item["featured_until"] = featured_map.get(pid, 0)
                 dom = db.one("SELECT domain,token,verified FROM custom_domains WHERE product=?", pid)
                 item["custom_domain_info"] = dom
+                ver = ver_map.get(pid)
+                item["is_verified"] = bool((ver or {}).get("verified"))
+                item["verification_token"] = (ver or {}).get("token", "")
+                item["verification_method"] = (ver or {}).get("method", "")
                 ps = preview_map.get(pid)
                 ov = db.one("SELECT title,tagline FROM preview_overrides WHERE product=?", pid)
                 item["preview_settings"] = {
@@ -925,6 +990,11 @@ def save(data: Product, req: Request):
         )
     try:
         website = str(data.url)
+        if is_blocked_domain(website):
+            raise HTTPException(
+                400,
+                "Major public websites cannot be listed here. Submit your own product domain.",
+            )
         if data.submit:
             website, _, _ = fetch(website, 600_000)
         normalized = normalize_url(website)
@@ -995,10 +1065,42 @@ def save(data: Product, req: Request):
         if data.submit:
             db.query("UPDATE listings SET published=?,reason='' WHERE id=?", now(), pid)
             links_for(db, pid)
-            owner = db.one("SELECT referred_by FROM people WHERE id=?", uid)
+            owner = db.one("SELECT email,referred_by FROM people WHERE id=?", uid)
+            ensure_verification(db, pid, owner["email"] if owner else "", website)
             if owner and owner["referred_by"]:
                 award(db, owner["referred_by"], "publish", 10, uid)
         return {"id": pid, "status": status}
+
+
+@app.post("/api/products/{pid}/verify")
+def verify_product_ownership(pid: str, req: Request):
+    with transaction() as db:
+        u = user(db, req)
+        rec = db.one("SELECT id,url,owner FROM listings WHERE id=? AND owner=?", pid, u["id"])
+        require(rec, "Product not found.", 404)
+        ver = ensure_verification(db, pid, u["email"], rec["url"])
+        if ver["verified"]:
+            return {"verified": True, "method": ver["method"], "token": ver["token"]}
+        tok = ver["token"]
+    try:
+        _, _, raw = fetch(rec["url"], 400_000)
+        body = raw.decode("utf8", errors="ignore")
+    except FetchError as exc:
+        raise HTTPException(400, str(exc))
+    if tok in body:
+        with transaction() as db:
+            db.query(
+                """INSERT INTO product_verifications(product,token,method,verified,updated) VALUES(?,?,'meta_tag',1,?)
+                ON CONFLICT(product) DO UPDATE SET method='meta_tag',verified=1,updated=excluded.updated""",
+                pid, tok, now(),
+            )
+        return {"verified": True, "method": "meta_tag", "token": tok}
+    return {
+        "verified": False,
+        "method": "",
+        "token": tok,
+        "detail": f'Meta tag with content="{tok}" was not found on {rec["url"]}. Add it to your <head> and try again.',
+    }
 
 
 class Report(Data):
@@ -1686,6 +1788,126 @@ def admin_set_plan(data: AdminPlanPayload, req: Request):
             now(),
         )
         return {"email": data.email.lower(), "plan": data.plan, "expires": exp}
+
+
+@app.get("/api/admin/overview")
+def admin_overview(req: Request):
+    with transaction(False) as db:
+        u = user(db, req)
+        require(u["admin"], "Admin access required.", 403)
+        ts = now()
+        comp_emails = free_premium_emails()
+        people = db.all("SELECT id,email,name,role,admin,joined FROM people ORDER BY joined DESC")
+        subs = {r["person"]: r for r in db.all("SELECT person,plan,expires,updated FROM subscriptions")}
+        ver_map = {r["product"]: r for r in db.all("SELECT product,method,verified,updated FROM product_verifications")}
+        bal_map = {
+            r["person"]: int(r["bal"])
+            for r in db.all("SELECT person, COALESCE(SUM(amount),0) AS bal FROM ledger GROUP BY person")
+        }
+        prod_counts = {
+            r["owner"]: int(r["n"])
+            for r in db.all("SELECT owner, COUNT(*) AS n FROM listings GROUP BY owner")
+        }
+        users_out = []
+        premium_count = 0
+        for p in people:
+            pid = p["id"]
+            sub = subs.get(pid)
+            is_comp = (p["email"] or "").strip().lower() in comp_emails
+            is_prem = is_comp or bool(sub and sub["plan"] == "premium" and int(sub["expires"]) > ts)
+            if is_prem:
+                premium_count += 1
+            users_out.append({
+                "id": pid,
+                "name": p["name"],
+                "email": p["email"],
+                "role": p["role"],
+                "admin": bool(p["admin"]),
+                "joined": int(p["joined"]),
+                "plan": "premium" if is_prem else "free",
+                "is_premium": is_prem,
+                "is_comped": is_comp,
+                "expires": int(sub["expires"]) if (sub and sub["plan"] == "premium") else 0,
+                "balance": bal_map.get(pid, 0),
+                "products_count": prod_counts.get(pid, 0),
+            })
+        listings = db.all(
+            """SELECT l.id,l.name,l.url,l.category,l.pricing,l.status,l.created,l.published,
+                      p.email AS owner_email,p.name AS owner_name
+               FROM listings l JOIN people p ON p.id=l.owner
+               ORDER BY l.created DESC"""
+        )
+        products_out = []
+        published_count = 0
+        verified_count = 0
+        for item in listings:
+            if item["status"] == "published":
+                published_count += 1
+            ver = ver_map.get(item["id"])
+            is_ver = bool(ver and ver["verified"])
+            if is_ver:
+                verified_count += 1
+            products_out.append({
+                **item,
+                "is_verified": is_ver,
+                "verification_method": ver["method"] if ver else "",
+            })
+        payments_out = db.all(
+            """SELECT pay.id,pay.order_id,pay.payment_id,pay.amount_cents,pay.currency,pay.status,pay.created,
+                      p.email AS user_email,p.name AS user_name
+               FROM payments pay JOIN people p ON p.id=pay.person
+               ORDER BY pay.created DESC LIMIT 100"""
+        )
+        open_reports = int(db.one("SELECT COUNT(*) AS n FROM reports WHERE status='open'")["n"])
+        return {
+            "summary": {
+                "total_users": len(users_out),
+                "premium_users": premium_count,
+                "free_users": len(users_out) - premium_count,
+                "published_products": published_count,
+                "verified_products": verified_count,
+                "open_reports": open_reports,
+                "paid_orders": sum(1 for pay in payments_out if pay["status"] == "paid"),
+            },
+            "users": users_out,
+            "products": products_out,
+            "payments": payments_out,
+        }
+
+
+class AdminVerifyPayload(Data):
+    verified: bool
+
+
+@app.post("/api/admin/products/{pid}/verify")
+def admin_verify_product(pid: str, data: AdminVerifyPayload, req: Request):
+    with transaction() as db:
+        u = user(db, req)
+        require(u["admin"], "Admin access required.", 403)
+        rec = db.one("SELECT id FROM listings WHERE id=?", pid)
+        require(rec, "Product not found.", 404)
+        existing = db.one("SELECT token FROM product_verifications WHERE product=?", pid)
+        tok = existing["token"] if existing else ("rr-" + secrets.token_hex(8))
+        db.query(
+            """INSERT INTO product_verifications(product,token,method,verified,updated) VALUES(?,?,'admin',?,?)
+            ON CONFLICT(product) DO UPDATE SET method='admin',verified=excluded.verified,updated=excluded.updated""",
+            pid, tok, 1 if data.verified else 0, now(),
+        )
+        return {"id": pid, "verified": data.verified}
+
+
+class AdminStatusPayload(Data):
+    status: str = Field(pattern="^(published|suspended)$")
+
+
+@app.post("/api/admin/products/{pid}/status")
+def admin_set_product_status(pid: str, data: AdminStatusPayload, req: Request):
+    with transaction() as db:
+        u = user(db, req)
+        require(u["admin"], "Admin access required.", 403)
+        cur = db.query("UPDATE listings SET status=? WHERE id=?", data.status, pid)
+        require(cur.rowcount, "Product not found.", 404)
+        return {"id": pid, "status": data.status}
 
 
 def render_product_html(pid: str, req: Request, ref_code: str = "", ref_src: str = ""):

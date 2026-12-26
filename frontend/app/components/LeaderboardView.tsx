@@ -1,6 +1,6 @@
 "use client";
 import { FormEvent, useState } from "react";
-import { Plus } from "lucide-react";
+import { BadgeCheck, Plus } from "lucide-react";
 import { Logo } from "./Logo";
 import {
   api,
@@ -249,7 +249,18 @@ export function LeaderboardView({
                       <span className="rr-board-rank">{rank}</span>
                       <Logo p={p} size="md" />
                       <div className="rr-board-info">
-                        <strong className="rr-board-name">{p.name}</strong>
+                        <strong className="rr-board-name">
+                          {p.name}
+                          {p.is_verified && (
+                            <span
+                              className="rr-verified-icon"
+                              title="Verified owner"
+                              aria-label="Verified owner"
+                            >
+                              <BadgeCheck size={14} aria-hidden="true" />
+                            </span>
+                          )}
+                        </strong>
                         <span className="rr-board-tagline">{p.tagline}</span>
                       </div>
                     </button>

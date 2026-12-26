@@ -95,3 +95,7 @@ CREATE TABLE IF NOT EXISTS payments (
  amount_cents INTEGER NOT NULL, currency TEXT NOT NULL,
  status TEXT NOT NULL, created BIGINT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS product_verifications (
+ product TEXT PRIMARY KEY REFERENCES listings(id), token TEXT NOT NULL,
+ method TEXT NOT NULL DEFAULT '', verified INTEGER NOT NULL DEFAULT 0, updated BIGINT NOT NULL
+);
