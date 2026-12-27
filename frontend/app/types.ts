@@ -410,7 +410,14 @@ export async function createSupabaseClient(s: Session) {
     return cachedClient.client;
   }
   const { createClient } = await import("@supabase/supabase-js");
-  const client = createClient(s.supabase, s.key);
+  const client = createClient(s.supabase, s.key, {
+    auth: {
+      persistSession: true,
+      autoRefreshToken: true,
+      detectSessionInUrl: true,
+      flowType: "implicit",
+    },
+  });
   cachedClient = { url: s.supabase, key: s.key, client };
   return client;
 }

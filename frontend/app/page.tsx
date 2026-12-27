@@ -241,17 +241,41 @@ export default function App() {
       "";
     const isRecovery =
       hashParams.get("type") === "recovery" ||
-      searchParams.get("type") === "recovery";
+      searchParams.get("type") === "recovery" ||
+      searchParams.get("recovery") === "1";
 
-    run(async () => {
-      let data = await refresh();
+    let active = true;
+    let unsubscribe: (() => void) | null = null;
+
+    (async () => {
+      let data: Session;
+      try {
+        data = await refresh();
+      } catch (e: any) {
+        if (active) setErr(e?.message || "Unable to load RankRush.");
+        return;
+      }
+      if (!active) return;
+
       if (authError) {
         setErr(authError.replace(/\+/g, " "));
         history.replaceState(null, "", "/");
       }
+
       if (data.supabase) {
         const client = await createSupabaseClient(data);
+        if (!active) return;
+
         let inFlightExchange: Promise<void> | null = null;
+        let sawRecovery = isRecovery;
+
+        const openRecoveryModal = () => {
+          sawRecovery = true;
+          setModal("ResetPassword");
+          setNotice("Enter your new password below.");
+          setErr("");
+        };
+
         const exchange = (accessToken: string) => {
           if (inFlightExchange) return inFlightExchange;
           inFlightExchange = (async () => {
@@ -264,8 +288,15 @@ export default function App() {
               if (location.pathname === "/dashboard" && data.user) {
                 setPage("Dashboard");
               }
-              if (location.hash.includes("access_token") || location.search.includes("code=")) {
-                history.replaceState(null, "", location.pathname === "/dashboard" ? "/dashboard" : "/");
+              if (
+                !sawRecovery &&
+                (location.hash.includes("access_token") || location.search.includes("code="))
+              ) {
+                history.replaceState(
+                  null,
+                  "",
+                  location.pathname === "/dashboard" ? "/dashboard" : "/",
+                );
               }
             } catch (e: any) {
               const msg = String(e?.message || "").toLowerCase();
@@ -281,41 +312,45 @@ export default function App() {
         };
 
         if (isRecovery) {
-          setModal("ResetPassword");
-          setNotice("Enter your new password below.");
-          setErr("");
+          openRecoveryModal();
         }
 
-        const { data: sub } = client.auth.onAuthStateChange(async (event: string, nextSess: any) => {
-          if (event === "PASSWORD_RECOVERY") {
-            setModal("ResetPassword");
-            setNotice("Enter your new password below.");
-            setErr("");
-            return;
-          }
-          if (!data.user && !isRecovery && (event === "SIGNED_IN" || event === "INITIAL_SESSION") && nextSess?.access_token) {
-            sub.subscription.unsubscribe();
-            await exchange(nextSess.access_token);
-          }
-        });
+        const { data: sub } = client.auth.onAuthStateChange(
+          async (event: string, nextSess: any) => {
+            if (!active) return;
+            if (event === "PASSWORD_RECOVERY") {
+              openRecoveryModal();
+              return;
+            }
+            if (
+              !sawRecovery &&
+              !data.user &&
+              (event === "SIGNED_IN" || event === "INITIAL_SESSION") &&
+              nextSess?.access_token
+            ) {
+              await exchange(nextSess.access_token);
+            }
+          },
+        );
+        unsubscribe = () => sub.subscription.unsubscribe();
 
         const sess = (await client.auth.getSession()).data.session;
+        if (!active) return;
         if (sess?.access_token) {
-          if (isRecovery) {
-            setModal("ResetPassword");
-            setNotice("Enter your new password below.");
-            setErr("");
+          if (sawRecovery) {
+            openRecoveryModal();
           } else if (!data.user) {
             await exchange(sess.access_token);
           }
         }
       }
+
       if (location.pathname === "/today") {
         setPage("Today");
       } else if (location.pathname === "/dashboard") {
         if (data.user) {
           setPage("Dashboard");
-        } else {
+        } else if (!isRecovery) {
           setNextTarget("Dashboard");
           setModal("Sign in");
           setCodeMode(false);
@@ -337,7 +372,7 @@ export default function App() {
           params.get("src") || "",
         );
       }
-    });
+    })();
 
     const interval = setInterval(() => {
       if (document.visibilityState === "visible") {
@@ -346,7 +381,11 @@ export default function App() {
           .catch(() => {});
       }
     }, 30000);
-    return () => clearInterval(interval);
+    return () => {
+      active = false;
+      if (unsubscribe) unsubscribe();
+      clearInterval(interval);
+    };
   }, []);
 
   useEffect(() => {
@@ -497,7 +536,7 @@ export default function App() {
       }
       const c = await createSupabaseClient(session);
       const { error: problem } = await c.auth.resetPasswordForEmail(mail.trim(), {
-        redirectTo: location.origin,
+        redirectTo: location.origin + "/?recovery=1",
       });
       if (problem) throw problem;
       setNotice("Check your email for a password reset link.");
