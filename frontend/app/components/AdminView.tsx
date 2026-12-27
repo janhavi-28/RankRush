@@ -424,13 +424,17 @@ export function AdminView({
                           Company email verified: {r.verified_company_email}
                         </span>
                       )}
-                      <a href={r.github_url} target="_blank" rel="noopener noreferrer">
-                        GitHub: {r.github_url}
-                      </a>
-                      <a href={r.linkedin_url} target="_blank" rel="noopener noreferrer">
-                        LinkedIn: {r.linkedin_url}
-                      </a>
-                      <span>WhatsApp: {r.whatsapp}</span>
+                      {r.github_url && (
+                        <a href={r.github_url} target="_blank" rel="noopener noreferrer">
+                          GitHub: {r.github_url}
+                        </a>
+                      )}
+                      {r.linkedin_url && (
+                        <a href={r.linkedin_url} target="_blank" rel="noopener noreferrer">
+                          LinkedIn: {r.linkedin_url}
+                        </a>
+                      )}
+                      {r.whatsapp && <span>WhatsApp: {r.whatsapp}</span>}
                       {r.note && <span className="rr-muted-line">Note: {r.note}</span>}
                     </div>
                   </td>

@@ -1213,7 +1213,15 @@ def save(data: Product, req: Request):
                 5 <= len(unique_pass_codes) <= 50,
                 "Submit between 5 and 50 unique single-use coupon codes (or leave the coupon box empty).",
             )
-        if needs_approval:
+        owner_is_company = (
+            "@" in owner_email
+            and owner_email.split("@", 1)[1].strip().lower() not in FREE_EMAIL_DOMAINS
+        )
+        has_company_email = owner_is_company or bool(verified_company_email)
+        effective_company_email = verified_company_email or (
+            owner_email if owner_is_company else ""
+        )
+        if needs_approval and not has_company_email:
             gh = data.github_url.strip()
             li = data.linkedin_url.strip()
             wa = data.whatsapp.strip()
@@ -1305,7 +1313,7 @@ def save(data: Product, req: Request):
                 data.linkedin_url.strip(),
                 data.whatsapp.strip(),
                 data.proof_note.strip(),
-                verified_company_email,
+                effective_company_email,
                 now(),
             )
             passes_added = save_optional_passes(pid)
@@ -1317,7 +1325,7 @@ def save(data: Product, req: Request):
                 data.linkedin_url.strip(),
                 data.whatsapp.strip(),
                 data.proof_note.strip(),
-                verified_company_email,
+                effective_company_email,
             )
             return {"id": pid, "status": "pending_review", "requires_approval": True, "passes_added": passes_added}
         if data.submit:

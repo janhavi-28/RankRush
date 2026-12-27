@@ -29,6 +29,12 @@ const FREE_EMAILS = new Set([
   "live.com",
 ]);
 
+function isWorkEmail(email: string): boolean {
+  if (!email || !email.includes("@")) return false;
+  const mailDom = email.split("@")[1].trim().toLowerCase();
+  return Boolean(mailDom && !FREE_EMAILS.has(mailDom));
+}
+
 function checkDomainMatch(email: string, rawUrl: string): boolean {
   if (!email || !email.includes("@") || !rawUrl) return false;
   const mailDom = email.split("@")[1].trim().toLowerCase();
@@ -94,6 +100,8 @@ export function EditorModal({
     (serverEmailMatch !== null
       ? serverEmailMatch
       : checkDomainMatch(userEmail || "", typedUrl));
+  const hasCompanyEmail =
+    Boolean(verifiedCompanyEmail) || isWorkEmail(userEmail || "");
   const needsApproval =
     !initial?.is_verified && Boolean(typedUrl) && !emailMatches;
 
@@ -472,31 +480,31 @@ export function EditorModal({
               )}
             </div>
             <label className="rr-label">
-              GitHub profile or repo URL
+              GitHub profile or repo URL{hasCompanyEmail ? " (optional)" : ""}
               <input
                 name="github_url"
                 type="url"
-                required
+                required={!hasCompanyEmail}
                 pattern="https?://.+"
                 placeholder="https://github.com/yourname/yourrepo"
               />
             </label>
             <label className="rr-label">
-              LinkedIn profile URL
+              LinkedIn profile URL{hasCompanyEmail ? " (optional)" : ""}
               <input
                 name="linkedin_url"
                 type="url"
-                required
+                required={!hasCompanyEmail}
                 pattern="https?://.+"
                 placeholder="https://linkedin.com/in/yourname"
               />
             </label>
             <label className="rr-label">
-              WhatsApp number
+              WhatsApp number{hasCompanyEmail ? " (optional)" : ""}
               <input
                 name="whatsapp"
                 type="tel"
-                required
+                required={!hasCompanyEmail}
                 minLength={7}
                 maxLength={40}
                 placeholder="+91 98765 43210"

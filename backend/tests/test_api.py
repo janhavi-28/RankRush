@@ -394,16 +394,14 @@ class Journey(unittest.TestCase):
         user_c = self.login(self.client(), "indie")
         self.post(user_c, "metadata", {"url": "https://google.com"}, 400)
         self.post(user_c, "products", dict(PRODUCT, url="https://google.com"), 400)
-        # Non-matching email without proof-of-work links is rejected
-        self.post(user_c, "products", dict(PRODUCT, url="https://indietool.net"), 400)
-        # Non-matching email with proof-of-work links goes to pending_review (hidden from board)
-        proof = {
-            "github_url": "https://github.com/indie/indietool",
-            "linkedin_url": "https://linkedin.com/in/indie",
-            "whatsapp": "+91 98765 43210",
-            "proof_note": "I built IndieTool",
-        }
-        res_sub = self.post(user_c, "products", dict(PRODUCT, url="https://indietool.net", **proof))
+        # Personal Gmail without proof-of-work links is rejected
+        gmail_user = self.client()
+        with patch("builtins.print"):
+            self.post(gmail_user, "code", {"email": "maker@gmail.com"})
+        self.post(gmail_user, "login", {"email": "maker@gmail.com", "code": web.codes["maker@gmail.com"][0], "name": "GmailMaker", "role": "Founder"})
+        self.post(gmail_user, "products", dict(PRODUCT, url="https://indietool.net"), 400)
+        # Non-matching work email can submit without proof-of-work links (goes to pending_review)
+        res_sub = self.post(user_c, "products", dict(PRODUCT, url="https://indietool.net"))
         pid = res_sub["id"]
         self.assertEqual(res_sub["status"], "pending_review")
         self.assertTrue(res_sub["requires_approval"])
@@ -427,6 +425,12 @@ class Journey(unittest.TestCase):
         self.assertTrue(self.state(corp)["mine"][0]["is_verified"])
         self.assertEqual(self.state(corp)["mine"][0]["verification_method"], "email_domain")
         # Another Gmail request reviewed by Admin (approve & reject)
+        proof = {
+            "github_url": "https://github.com/indie/indietool",
+            "linkedin_url": "https://linkedin.com/in/indie",
+            "whatsapp": "+91 98765 43210",
+            "proof_note": "I built IndieTool",
+        }
         req_user = self.login(self.client(), "gmailmaker")
         rpid = self.post(req_user, "products", dict(PRODUCT, name="ReqApp", url="https://reqapp.net", **proof))["id"]
         rpid2 = self.post(req_user, "products", dict(PRODUCT, name="BadApp", url="https://badapp.net", **proof))["id"]
@@ -570,9 +574,6 @@ class Journey(unittest.TestCase):
                 name="ChildApp",
                 url="https://childapp.net",
                 company_email="contact@parentco.io",
-                github_url="https://github.com/parentco/childapp",
-                linkedin_url="https://linkedin.com/in/parentco",
-                whatsapp="+91 98765 11111",
             ),
         )
         self.assertEqual(req_res["status"], "pending_review")
