@@ -708,13 +708,16 @@ export default function App() {
                 );
               })
             }
-            onDeleteProduct={(item) =>
-              run(async () => {
+            onDeleteProduct={async (item) => {
+              setErr("");
+              try {
                 await api(`products/${item.id}`, undefined, "DELETE");
                 await refresh();
                 setNotice(`Deleted ${item.name}.`);
-              })
-            }
+              } catch (e: any) {
+                setErr(e?.message || `Could not delete ${item.name}.`);
+              }
+            }}
             onSaveDomain={(pid, domain) =>
               run(async () => {
                 await api("premium/domain/" + pid, { domain });

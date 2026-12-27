@@ -803,6 +803,8 @@ export function DashboardView({
       return "";
     }
   });
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string>("");
+  const [deletingId, setDeletingId] = useState<string>("");
   const stats = session.stats;
   const plan = session.plan;
   const isPremium = Boolean(plan?.is_premium);
@@ -974,20 +976,44 @@ export function DashboardView({
                         </button>
                       )
                     )}
-                    {onDeleteProduct && (
-                      <button
-                        type="button"
-                        className="rr-btn rr-btn-outline rr-btn-sm"
-                        disabled={busy}
-                        onClick={() => {
-                          if (window.confirm(`Delete "${p.name}"? This cannot be undone.`)) {
-                            onDeleteProduct(p);
-                          }
-                        }}
-                      >
-                        Delete
-                      </button>
-                    )}
+                    {onDeleteProduct &&
+                      (confirmDeleteId === p.id ? (
+                        <>
+                          <button
+                            type="button"
+                            className="rr-btn rr-btn-accent rr-btn-sm"
+                            disabled={deletingId === p.id}
+                            onClick={async () => {
+                              setDeletingId(p.id);
+                              try {
+                                await onDeleteProduct(p);
+                              } finally {
+                                setDeletingId("");
+                                setConfirmDeleteId("");
+                              }
+                            }}
+                          >
+                            {deletingId === p.id ? "Deleting..." : "Confirm"}
+                          </button>
+                          <button
+                            type="button"
+                            className="rr-btn rr-btn-outline rr-btn-sm"
+                            disabled={deletingId === p.id}
+                            onClick={() => setConfirmDeleteId("")}
+                          >
+                            Cancel
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          className="rr-btn rr-btn-outline rr-btn-sm"
+                          style={{ color: "#b91c1c", borderColor: "#fecaca" }}
+                          onClick={() => setConfirmDeleteId(p.id)}
+                        >
+                          Delete
+                        </button>
+                      ))}
                   </div>
                 </div>
               );
