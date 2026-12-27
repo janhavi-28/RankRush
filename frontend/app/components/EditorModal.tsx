@@ -116,7 +116,7 @@ export function EditorModal({
       setOtpSent(true);
       setOtpMsg(
         res.dev_mode
-          ? "Code printed in server terminal (RESEND_API_KEY not set in this environment)."
+          ? "Code printed in server logs (SMTP email settings not configured yet)."
           : `6-digit code sent to ${res.email}.`,
       );
     } catch (e: any) {

@@ -983,7 +983,44 @@ class EmailOtpConfirm(Data):
     code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
 
 
+def send_email_via_smtp(to_email: str, subject: str, text_body: str) -> bool:
+    host = (os.getenv("SMTP_HOST") or "").strip()
+    user_addr = (os.getenv("SMTP_USER") or "").strip()
+    password = os.getenv("SMTP_PASSWORD") or ""
+    if not (host and user_addr and password):
+        return False
+    port = int((os.getenv("SMTP_PORT") or "587").strip() or "587")
+    from_addr = (os.getenv("SMTP_FROM") or f"RankRush <{user_addr}>").strip()
+    import smtplib
+    from email.message import EmailMessage
+
+    msg = EmailMessage()
+    msg["From"] = from_addr
+    msg["To"] = to_email
+    msg["Subject"] = subject
+    msg.set_content(text_body)
+    try:
+        if port == 465:
+            with smtplib.SMTP_SSL(host, port, timeout=10) as smtp:
+                smtp.login(user_addr, password)
+                smtp.send_message(msg)
+        else:
+            with smtplib.SMTP(host, port, timeout=10) as smtp:
+                smtp.ehlo()
+                smtp.starttls()
+                smtp.ehlo()
+                smtp.login(user_addr, password)
+                smtp.send_message(msg)
+        return True
+    except Exception as exc:
+        print(f"[RankRush SMTP ERROR] {exc}")
+        return False
+
+
 def send_email_via_resend(to_email: str, subject: str, text_body: str) -> bool:
+    # Prefer direct company-email SMTP when configured
+    if send_email_via_smtp(to_email, subject, text_body):
+        return True
     api_key = (os.getenv("RESEND_API_KEY") or "").strip()
     if not api_key:
         return False
