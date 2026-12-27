@@ -88,6 +88,7 @@ export function EditorModal({
   const [otpCode, setOtpCode] = useState("");
   const [otpBusy, setOtpBusy] = useState(false);
   const [otpMsg, setOtpMsg] = useState("");
+  const [otpErr, setOtpErr] = useState("");
   const [verifiedCompanyEmail, setVerifiedCompanyEmail] = useState("");
   const [preview, setPreview] = useState<any>(null);
   const form = useRef<HTMLFormElement>(null);
@@ -109,7 +110,7 @@ export function EditorModal({
     if (!companyEmail.trim() || otpBusy) return;
     setOtpBusy(true);
     setOtpMsg("");
-    setError("");
+    setOtpErr("");
     try {
       const res = await api("verify-email/send", { email: companyEmail.trim() });
       setOtpSent(true);
@@ -119,7 +120,7 @@ export function EditorModal({
           : `6-digit code sent to ${res.email}.`,
       );
     } catch (e: any) {
-      setError(e.message || "Could not send verification code.");
+      setOtpErr(e.message || "Could not send verification code.");
     } finally {
       setOtpBusy(false);
     }
@@ -129,7 +130,7 @@ export function EditorModal({
     if (!companyEmail.trim() || otpCode.trim().length !== 6 || otpBusy) return;
     setOtpBusy(true);
     setOtpMsg("");
-    setError("");
+    setOtpErr("");
     try {
       const res = await api("verify-email/confirm", {
         email: companyEmail.trim(),
@@ -144,7 +145,7 @@ export function EditorModal({
           : `Verified ${res.email}. This will be attached to your approval request for faster Admin review.`,
       );
     } catch (e: any) {
-      setError(e.message || "Invalid or expired code.");
+      setOtpErr(e.message || "Invalid or expired code.");
     } finally {
       setOtpBusy(false);
     }
@@ -436,7 +437,10 @@ export function EditorModal({
                     type="email"
                     value={companyEmail}
                     disabled={Boolean(verifiedCompanyEmail)}
-                    onChange={(e) => setCompanyEmail(e.currentTarget.value)}
+                    onChange={(e) => {
+                      setCompanyEmail(e.currentTarget.value);
+                      if (otpErr) setOtpErr("");
+                    }}
                     placeholder="contact@yourcompany.com"
                   />
                   {!verifiedCompanyEmail && (
@@ -471,6 +475,11 @@ export function EditorModal({
                     Verify OTP
                   </button>
                 </div>
+              )}
+              {otpErr && (
+                <p role="alert" className="rr-alert rr-alert-error" style={{ margin: 0 }}>
+                  {otpErr}
+                </p>
               )}
               {otpMsg && <small className="rr-inline-ok">{otpMsg}</small>}
               {verifiedCompanyEmail && !verifiedOtpMatchesProduct && (
