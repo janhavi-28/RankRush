@@ -272,6 +272,7 @@ export default function App() {
               if (msg.includes("sign in again") || msg.includes("confirm your email")) {
                 await client.auth.signOut().catch(() => {});
               }
+              setErr(e?.message || "Could not complete sign-in. Try signing in again.");
             } finally {
               inFlightExchange = null;
             }
