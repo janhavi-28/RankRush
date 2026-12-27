@@ -965,43 +965,35 @@ class Product(Data):
     linkedin_url: str = Field(default="", max_length=500)
     whatsapp: str = Field(default="", max_length=40)
     proof_note: str = Field(default="", max_length=600)
+    company_email: str = Field(default="", max_length=254)
+    pass_label: str = Field(default="2-day Pro pass", max_length=60)
+    pass_codes: str = Field(default="", max_length=4000)
 
 
 class Website(Data):
     url: str = Field(min_length=8, max_length=2048)
 
 
-def notify_admin_listing_request(
-    product_name: str,
-    product_url: str,
-    owner_email: str,
-    github_url: str,
-    linkedin_url: str,
-    whatsapp: str,
-    note: str,
-):
+class EmailOtpSend(Data):
+    email: str = Field(min_length=5, max_length=254)
+
+
+class EmailOtpConfirm(Data):
+    email: str = Field(min_length=5, max_length=254)
+    code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+
+def send_email_via_resend(to_email: str, subject: str, text_body: str) -> bool:
     api_key = (os.getenv("RESEND_API_KEY") or "").strip()
     if not api_key:
-        return
-    to_email = (os.getenv("ADMIN_NOTIFY_EMAIL") or "janhavikolekar33@gmail.com").strip()
+        return False
     from_email = (os.getenv("RESEND_FROM_EMAIL") or "RankRush <onboarding@resend.dev>").strip()
-    body = (
-        f"New product approval request on RankRush\n\n"
-        f"Product: {product_name}\n"
-        f"Website: {product_url}\n"
-        f"Submitted by: {owner_email}\n"
-        f"GitHub: {github_url}\n"
-        f"LinkedIn: {linkedin_url}\n"
-        f"WhatsApp: {whatsapp}\n"
-        f"Note: {note or '-'}\n\n"
-        f"Review and approve or reject in the Admin panel -> Requests."
-    )
     payload = json.dumps(
         {
             "from": from_email,
             "to": [to_email],
-            "subject": f"RankRush approval request: {product_name}",
-            "text": body,
+            "subject": subject,
+            "text": text_body,
         }
     ).encode("utf-8")
     try:
@@ -1015,8 +1007,89 @@ def notify_admin_listing_request(
             method="POST",
         )
         urllib.request.urlopen(req_obj, timeout=6)
+        return True
     except Exception:
-        pass
+        return False
+
+
+def notify_admin_listing_request(
+    product_name: str,
+    product_url: str,
+    owner_email: str,
+    github_url: str,
+    linkedin_url: str,
+    whatsapp: str,
+    note: str,
+    verified_company_email: str = "",
+):
+    to_email = (os.getenv("ADMIN_NOTIFY_EMAIL") or "janhavikolekar33@gmail.com").strip()
+    body = (
+        f"New product approval request on RankRush\n\n"
+        f"Product: {product_name}\n"
+        f"Website: {product_url}\n"
+        f"Submitted by: {owner_email}\n"
+        f"Verified company email: {verified_company_email or 'Not verified'}\n"
+        f"GitHub: {github_url}\n"
+        f"LinkedIn: {linkedin_url}\n"
+        f"WhatsApp: {whatsapp}\n"
+        f"Note: {note or '-'}\n\n"
+        f"Review and approve or reject in the Admin panel -> Requests."
+    )
+    send_email_via_resend(to_email, f"RankRush approval request: {product_name}", body)
+
+
+@app.post("/api/verify-email/send")
+def send_company_email_otp(data: EmailOtpSend, req: Request):
+    mail = data.email.strip().lower()
+    require("@" in mail and "." in mail.split("@", 1)[1], "Enter a valid company email address.", 400)
+    mail_dom = mail.split("@", 1)[1]
+    require(
+        mail_dom not in FREE_EMAIL_DOMAINS,
+        "Use a company or work email domain (not Gmail/Yahoo/Outlook).",
+        400,
+    )
+    otp = f"{secrets.randbelow(1000000):06d}"
+    with transaction() as db:
+        u = user(db, req)
+        db.query(
+            """INSERT INTO email_otps(person,email,code,verified,expires) VALUES(?,?,?,0,?)
+               ON CONFLICT(person,email) DO UPDATE SET
+                 code=excluded.code, verified=0, expires=excluded.expires""",
+            u["id"],
+            mail,
+            otp,
+            now() + 600,
+        )
+    sent = send_email_via_resend(
+        mail,
+        "Your RankRush company email verification code",
+        f"Your 6-digit RankRush verification code is: {otp}\n\nThis code expires in 10 minutes.",
+    )
+    if not sent:
+        print(f"[RankRush OTP] {mail} -> {otp}")
+    return {"sent": True, "email": mail, "email_delivered": sent, "dev_mode": not sent}
+
+
+@app.post("/api/verify-email/confirm")
+def confirm_company_email_otp(data: EmailOtpConfirm, req: Request):
+    mail = data.email.strip().lower()
+    with transaction() as db:
+        u = user(db, req)
+        row = db.one(
+            "SELECT code,expires FROM email_otps WHERE person=? AND email=?",
+            u["id"],
+            mail,
+        )
+        require(row, "Request a verification code for this email first.", 400)
+        require(int(row["expires"]) >= now(), "Code expired. Request a new code.", 400)
+        require(row["code"] == data.code.strip(), "Incorrect 6-digit code.", 400)
+        db.query(
+            "UPDATE email_otps SET verified=1 WHERE person=? AND email=?",
+            u["id"],
+            mail,
+        )
+    mail_dom = mail.split("@", 1)[1]
+    return {"verified": True, "email": mail, "domain": mail_dom}
 
 
 @app.post("/api/metadata")
@@ -1100,13 +1173,46 @@ def save(data: Product, req: Request):
                 raise HTTPException(409, "This website is already listed.")
         owner = db.one("SELECT email,referred_by FROM people WHERE id=?", uid)
         owner_email = owner["email"] if owner else ""
+        comp_email = data.company_email.strip().lower()
+        verified_company_email = ""
+        if comp_email:
+            otp_row = db.one(
+                "SELECT verified FROM email_otps WHERE person=? AND email=? AND verified=1",
+                uid,
+                comp_email,
+            )
+            if otp_row:
+                verified_company_email = comp_email
         existing_ver = db.one("SELECT verified FROM product_verifications WHERE product=?", data.id or "")
         already_verified = bool(existing_ver and existing_ver["verified"])
+        same_domain_verified = email_matches_domain(owner_email, website) or (
+            bool(verified_company_email) and email_matches_domain(verified_company_email, website)
+        )
         needs_approval = bool(
             data.submit
             and not already_verified
-            and not email_matches_domain(owner_email, website)
+            and not same_domain_verified
         )
+        # Validate optional coupon codes when submitted during listing
+        unique_pass_codes = []
+        raw_pass_codes = data.pass_codes.strip()
+        if data.submit and raw_pass_codes:
+            require(
+                data.pricing in ("Paid", "Freemium"),
+                "Coupon codes are only for Paid or Freemium products.",
+                400,
+            )
+            parts = [c.strip() for c in re.split(r"[\r\n,]+", raw_pass_codes) if c.strip()]
+            seen_codes = set()
+            for code in parts:
+                require(3 <= len(code) <= 64, "Each coupon code must be between 3 and 64 characters.")
+                if code not in seen_codes:
+                    seen_codes.add(code)
+                    unique_pass_codes.append(code)
+            require(
+                5 <= len(unique_pass_codes) <= 50,
+                "Submit between 5 and 50 unique single-use coupon codes (or leave the coupon box empty).",
+            )
         if needs_approval:
             gh = data.github_url.strip()
             li = data.linkedin_url.strip()
@@ -1163,16 +1269,34 @@ def save(data: Product, req: Request):
                 *fields,
                 now(),
             )
+        def save_optional_passes(target_pid: str):
+            if not unique_pass_codes:
+                return 0
+            ts_now = now()
+            lbl = (data.pass_label.strip() or "2-day Pro pass")[:60]
+            for code in unique_pass_codes:
+                db.query(
+                    "INSERT INTO partner_passes(id,product,owner,label,code,status,claimed_by,claimed_at,created) VALUES(?,?,?,?,?,'pending',NULL,NULL,?)",
+                    token(),
+                    target_pid,
+                    uid,
+                    lbl,
+                    code,
+                    ts_now,
+                )
+            return len(unique_pass_codes)
+
         if needs_approval:
             ensure_verification(db, pid, owner_email, website)
             db.query(
-                """INSERT INTO listing_requests(product,owner,github_url,linkedin_url,whatsapp,note,status,created)
-                   VALUES(?,?,?,?,?,?,'pending',?)
+                """INSERT INTO listing_requests(product,owner,github_url,linkedin_url,whatsapp,note,verified_company_email,status,created)
+                   VALUES(?,?,?,?,?,?,?,'pending',?)
                    ON CONFLICT(product) DO UPDATE SET
                      github_url=excluded.github_url,
                      linkedin_url=excluded.linkedin_url,
                      whatsapp=excluded.whatsapp,
                      note=excluded.note,
+                     verified_company_email=excluded.verified_company_email,
                      status='pending',
                      created=excluded.created""",
                 pid,
@@ -1181,8 +1305,10 @@ def save(data: Product, req: Request):
                 data.linkedin_url.strip(),
                 data.whatsapp.strip(),
                 data.proof_note.strip(),
+                verified_company_email,
                 now(),
             )
+            passes_added = save_optional_passes(pid)
             notify_admin_listing_request(
                 data.name,
                 website,
@@ -1191,14 +1317,28 @@ def save(data: Product, req: Request):
                 data.linkedin_url.strip(),
                 data.whatsapp.strip(),
                 data.proof_note.strip(),
+                verified_company_email,
             )
-            return {"id": pid, "status": "pending_review", "requires_approval": True}
+            return {"id": pid, "status": "pending_review", "requires_approval": True, "passes_added": passes_added}
         if data.submit:
             db.query("UPDATE listings SET published=?,reason='' WHERE id=?", now(), pid)
             links_for(db, pid)
-            ensure_verification(db, pid, owner_email, website)
+            if verified_company_email and email_matches_domain(verified_company_email, website):
+                existing_tok = db.one("SELECT token FROM product_verifications WHERE product=?", pid)
+                tok = existing_tok["token"] if existing_tok else ("rr-" + secrets.token_hex(8))
+                db.query(
+                    """INSERT INTO product_verifications(product,token,method,verified,updated) VALUES(?,?,'email_domain_otp',1,?)
+                       ON CONFLICT(product) DO UPDATE SET method='email_domain_otp',verified=1,updated=excluded.updated""",
+                    pid,
+                    tok,
+                    now(),
+                )
+            else:
+                ensure_verification(db, pid, owner_email, website)
+            passes_added = save_optional_passes(pid)
             if owner and owner["referred_by"]:
                 award(db, owner["referred_by"], "publish", 10, uid)
+            return {"id": pid, "status": status, "passes_added": passes_added}
         return {"id": pid, "status": status}
 
 
@@ -2043,7 +2183,7 @@ def admin_overview(req: Request):
             """SELECT lr.product, l.name AS product_name, l.url AS product_url,
                       l.category, l.pricing, p.email AS owner_email, p.name AS owner_name,
                       lr.github_url, lr.linkedin_url, lr.whatsapp, lr.note,
-                      lr.status, lr.created
+                      lr.verified_company_email, lr.status, lr.created
                FROM listing_requests lr
                JOIN listings l ON l.id=lr.product
                JOIN people p ON p.id=lr.owner
@@ -2283,7 +2423,7 @@ def admin_approve_partner_passes(pid: str, req: Request):
             pid,
         )
         require(res.rowcount, "No pending passes for this product.", 400)
-        # Grant founder 48h of Advanced Analytics free
+        # Grant founder 48h of Advanced Analytics free + 5 bonus points once per product
         ts = now()
         existing = db.one("SELECT expires FROM unlocks WHERE person=?", rec["owner"])
         base = max(ts, int(existing["expires"])) if existing else ts
@@ -2294,7 +2434,19 @@ def admin_approve_partner_passes(pid: str, req: Request):
             rec["owner"],
             exp,
         )
-        return {"approved": res.rowcount, "analytics_until": exp}
+        bonus_dedupe = "partner_pass_bonus:" + pid
+        if not db.one("SELECT 1 FROM ledger WHERE dedupe=?", bonus_dedupe):
+            db.query(
+                "INSERT INTO ledger VALUES(?,?,?,?,?,?,?)",
+                bonus_dedupe,
+                rec["owner"],
+                pid,
+                5,
+                "coupon_bonus",
+                week(),
+                ts,
+            )
+        return {"approved": res.rowcount, "analytics_until": exp, "bonus_points": 5}
 
 
 @app.post("/api/admin/partner-passes/{pid}/disable")

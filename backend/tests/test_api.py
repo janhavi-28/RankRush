@@ -519,3 +519,63 @@ class Journey(unittest.TestCase):
         self.assertEqual(r_ok.status_code, 200)
         self.assertTrue(r_ok.json()["deleted"])
         self.assertEqual(len(self.state(owner)["mine"]), 0)
+
+    def test_company_email_otp_and_listing_coupon_bonus(self):
+        maker = self.login(self.client(), "otpmaker")
+        # Free email domain rejected for company OTP
+        self.post(maker, "verify-email/send", {"email": "me@gmail.com"}, 400)
+        # Same-domain OTP allows instant publish as Verified + saves optional coupon codes
+        with patch("builtins.print"):
+            sent = self.post(maker, "verify-email/send", {"email": "founder@otpapp.net"})
+        self.assertTrue(sent["sent"])
+        with storage.transaction() as db:
+            otp_code = db.one("SELECT code FROM email_otps WHERE email='founder@otpapp.net'")["code"]
+        self.post(maker, "verify-email/confirm", {"email": "founder@otpapp.net", "code": "000000"}, 400)
+        conf = self.post(maker, "verify-email/confirm", {"email": "founder@otpapp.net", "code": otp_code})
+        self.assertTrue(conf["verified"])
+        res = self.post(
+            maker,
+            "products",
+            dict(
+                PRODUCT,
+                name="OtpApp",
+                url="https://otpapp.net",
+                pricing="Paid",
+                company_email="founder@otpapp.net",
+                pass_label="2-day Pro pass",
+                pass_codes="OTP-1\nOTP-2\nOTP-3\nOTP-4\nOTP-5",
+            ),
+        )
+        self.assertEqual(res["status"], "published")
+        self.assertEqual(res["passes_added"], 5)
+        self.assertTrue(self.state(maker)["mine"][0]["is_verified"])
+        # Admin approves coupon codes -> grants +5 bonus points once
+        admin = self.login(self.client(), "otpadmin")
+        with storage.transaction() as db:
+            db.query("UPDATE people SET admin=1 WHERE email=?", "otpadmin@example.org")
+        app_res = self.post(admin, f"admin/partner-passes/{res['id']}/approve", {})
+        self.assertEqual(app_res["bonus_points"], 5)
+        self.assertEqual(self.state(maker)["stats"]["balance"], 5)
+        # Parent company email OTP attaches verified_company_email on approval request
+        with patch("builtins.print"):
+            self.post(maker, "verify-email/send", {"email": "contact@parentco.io"})
+        with storage.transaction() as db:
+            p_otp = db.one("SELECT code FROM email_otps WHERE email='contact@parentco.io'")["code"]
+        self.post(maker, "verify-email/confirm", {"email": "contact@parentco.io", "code": p_otp})
+        req_res = self.post(
+            maker,
+            "products",
+            dict(
+                PRODUCT,
+                name="ChildApp",
+                url="https://childapp.net",
+                company_email="contact@parentco.io",
+                github_url="https://github.com/parentco/childapp",
+                linkedin_url="https://linkedin.com/in/parentco",
+                whatsapp="+91 98765 11111",
+            ),
+        )
+        self.assertEqual(req_res["status"], "pending_review")
+        ov = admin.get("/api/admin/overview").json()
+        matched = next(r for r in ov["listing_requests"] if r["product"] == req_res["id"])
+        self.assertEqual(matched["verified_company_email"], "contact@parentco.io")

@@ -28,6 +28,7 @@ type AdminListingRequest = {
   linkedin_url: string;
   whatsapp: string;
   note: string;
+  verified_company_email?: string;
   status: string;
   created: number;
 };
@@ -418,6 +419,11 @@ export function AdminView({
                   </td>
                   <td>
                     <div style={{ display: "grid", gap: 4, fontSize: 13 }}>
+                      {r.verified_company_email && (
+                        <span className="rr-chip rr-chip-premium" style={{ width: "fit-content" }}>
+                          Company email verified: {r.verified_company_email}
+                        </span>
+                      )}
                       <a href={r.github_url} target="_blank" rel="noopener noreferrer">
                         GitHub: {r.github_url}
                       </a>

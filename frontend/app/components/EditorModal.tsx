@@ -76,16 +76,71 @@ export function EditorModal({
   const [fetched, setFetched] = useState(false);
   const [serverEmailMatch, setServerEmailMatch] = useState<boolean | null>(null);
   const [typedUrl, setTypedUrl] = useState(initial?.url || prefillUrl || "");
+  const [selectedPricing, setSelectedPricing] = useState(initial?.pricing || prices[0]);
+  const [companyEmail, setCompanyEmail] = useState("");
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpCode, setOtpCode] = useState("");
+  const [otpBusy, setOtpBusy] = useState(false);
+  const [otpMsg, setOtpMsg] = useState("");
+  const [verifiedCompanyEmail, setVerifiedCompanyEmail] = useState("");
   const [preview, setPreview] = useState<any>(null);
   const form = useRef<HTMLFormElement>(null);
   const autoFetchedRef = useRef(false);
 
+  const verifiedOtpMatchesProduct =
+    Boolean(verifiedCompanyEmail) && checkDomainMatch(verifiedCompanyEmail, typedUrl);
   const emailMatches =
-    serverEmailMatch !== null
+    verifiedOtpMatchesProduct ||
+    (serverEmailMatch !== null
       ? serverEmailMatch
-      : checkDomainMatch(userEmail || "", typedUrl);
+      : checkDomainMatch(userEmail || "", typedUrl));
   const needsApproval =
     !initial?.is_verified && Boolean(typedUrl) && !emailMatches;
+
+  async function sendOtp() {
+    if (!companyEmail.trim() || otpBusy) return;
+    setOtpBusy(true);
+    setOtpMsg("");
+    setError("");
+    try {
+      const res = await api("verify-email/send", { email: companyEmail.trim() });
+      setOtpSent(true);
+      setOtpMsg(
+        res.dev_mode
+          ? "Code printed in server terminal (RESEND_API_KEY not set in this environment)."
+          : `6-digit code sent to ${res.email}.`,
+      );
+    } catch (e: any) {
+      setError(e.message || "Could not send verification code.");
+    } finally {
+      setOtpBusy(false);
+    }
+  }
+
+  async function confirmOtp() {
+    if (!companyEmail.trim() || otpCode.trim().length !== 6 || otpBusy) return;
+    setOtpBusy(true);
+    setOtpMsg("");
+    setError("");
+    try {
+      const res = await api("verify-email/confirm", {
+        email: companyEmail.trim(),
+        code: otpCode.trim(),
+      });
+      setVerifiedCompanyEmail(res.email);
+      setOtpSent(false);
+      setOtpCode("");
+      setOtpMsg(
+        checkDomainMatch(res.email, typedUrl)
+          ? `Verified ${res.email}. Your product can now publish immediately.`
+          : `Verified ${res.email}. This will be attached to your approval request for faster Admin review.`,
+      );
+    } catch (e: any) {
+      setError(e.message || "Invalid or expired code.");
+    } finally {
+      setOtpBusy(false);
+    }
+  }
 
   async function fetchDetails(rawUrl: string) {
     const trimmed = rawUrl.trim();
@@ -137,6 +192,7 @@ export function EditorModal({
     return {
       ...fields,
       id: initial?.id || "",
+      company_email: verifiedCompanyEmail || "",
       logo: logo || fallbackImage(String(fields.name), 200),
       shot: shot || fallbackImage(String(fields.name), 800),
       ...(isPremium
@@ -252,13 +308,45 @@ export function EditorModal({
           </label>
           <label className="rr-label">
             Pricing
-            <select name="pricing" defaultValue={initial?.pricing || prices[0]}>
+            <select
+              name="pricing"
+              value={selectedPricing}
+              onChange={(e) => setSelectedPricing(e.currentTarget.value)}
+            >
               {prices.map((p) => (
                 <option key={p}>{p}</option>
               ))}
             </select>
           </label>
         </div>
+
+        {(selectedPricing === "Paid" || selectedPricing === "Freemium") && (
+          <div className="rr-alert rr-alert-note" style={{ display: "grid", gap: 8 }}>
+            <strong>Share coupon codes (Optional)</strong>
+            <small>
+              If you give 5–50 single-use trial coupon codes, you may get 5 bonus
+              points and future benefits once approved (plus 48h Advanced Analytics free).
+            </small>
+            <label className="rr-label">
+              Offer label
+              <input
+                name="pass_label"
+                maxLength={60}
+                defaultValue="2-day Pro pass"
+                placeholder="2-day Pro pass"
+              />
+            </label>
+            <label className="rr-label">
+              Single-use coupon codes (one per line or comma-separated)
+              <textarea
+                name="pass_codes"
+                rows={3}
+                maxLength={4000}
+                placeholder={"PRO-TRIAL-001\nPRO-TRIAL-002\nPRO-TRIAL-003\nPRO-TRIAL-004\nPRO-TRIAL-005"}
+              />
+            </label>
+          </div>
+        )}
 
         {["Logo", "Social preview image"].map((label, i) => {
           const ready = i ? Boolean(shot) : Boolean(logo);
@@ -317,14 +405,72 @@ export function EditorModal({
           </div>
         )}
 
+        {verifiedCompanyEmail && verifiedOtpMatchesProduct && (
+          <div className="rr-alert rr-alert-note">
+            <strong>Company email verified:</strong> {verifiedCompanyEmail}. You can
+            publish immediately without manual approval.
+          </div>
+        )}
+
         {needsApproval && (
           <div className="rr-alert rr-alert-note" style={{ display: "grid", gap: 10 }}>
-            <strong>Request approval (non-work email detected)</strong>
+            <strong>Verify with company email OTP or request approval</strong>
             <small>
               Your signed-in email ({userEmail}) does not match this product domain.
-              Add proof of ownership below so we can approve and publish your listing
-              (or verify automatically later with a meta tag in Dashboard).
+              Verify a company email with a 6-digit OTP (same domain publishes instantly;
+              parent company domain fast-tracks Admin review), or provide proof links below.
             </small>
+            <div style={{ display: "grid", gap: 8 }}>
+              <label className="rr-label">
+                Company email (optional for faster verification)
+                <div className="rr-copy-bar" style={{ gap: 6 }}>
+                  <input
+                    type="email"
+                    value={companyEmail}
+                    disabled={Boolean(verifiedCompanyEmail)}
+                    onChange={(e) => setCompanyEmail(e.currentTarget.value)}
+                    placeholder="contact@yourcompany.com"
+                  />
+                  {!verifiedCompanyEmail && (
+                    <button
+                      type="button"
+                      className="rr-btn rr-btn-outline rr-btn-sm"
+                      disabled={otpBusy || !companyEmail.trim()}
+                      onClick={sendOtp}
+                    >
+                      {otpBusy ? "Sending..." : otpSent ? "Resend OTP" : "Send OTP"}
+                    </button>
+                  )}
+                </div>
+              </label>
+              {otpSent && !verifiedCompanyEmail && (
+                <div className="rr-copy-bar" style={{ gap: 6 }}>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.currentTarget.value.replace(/\D/g, ""))}
+                    placeholder="Enter 6-digit OTP"
+                    aria-label="6-digit OTP code"
+                  />
+                  <button
+                    type="button"
+                    className="rr-btn rr-btn-accent rr-btn-sm"
+                    disabled={otpBusy || otpCode.length !== 6}
+                    onClick={confirmOtp}
+                  >
+                    Verify OTP
+                  </button>
+                </div>
+              )}
+              {otpMsg && <small className="rr-inline-ok">{otpMsg}</small>}
+              {verifiedCompanyEmail && !verifiedOtpMatchesProduct && (
+                <small className="rr-inline-ok">
+                  Verified parent company email: {verifiedCompanyEmail}
+                </small>
+              )}
+            </div>
             <label className="rr-label">
               GitHub profile or repo URL
               <input

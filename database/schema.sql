@@ -114,7 +114,17 @@ CREATE TABLE IF NOT EXISTS listing_requests (
   linkedin_url TEXT NOT NULL DEFAULT '',
   whatsapp TEXT NOT NULL DEFAULT '',
   note TEXT NOT NULL DEFAULT '',
+  verified_company_email TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL DEFAULT 'pending',
   created BIGINT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS listing_requests_by_status ON listing_requests(status, created);
+
+CREATE TABLE IF NOT EXISTS email_otps (
+  person TEXT NOT NULL REFERENCES people(id),
+  email TEXT NOT NULL,
+  code TEXT NOT NULL,
+  verified INTEGER NOT NULL DEFAULT 0,
+  expires BIGINT NOT NULL,
+  PRIMARY KEY(person, email)
+);
