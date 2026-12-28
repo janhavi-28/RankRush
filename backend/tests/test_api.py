@@ -394,13 +394,14 @@ class Journey(unittest.TestCase):
         user_c = self.login(self.client(), "indie")
         self.post(user_c, "metadata", {"url": "https://google.com"}, 400)
         self.post(user_c, "products", dict(PRODUCT, url="https://google.com"), 400)
-        # Personal Gmail without proof-of-work links is rejected
+        # Personal Gmail submits cleanly to pending_review without GitHub/LinkedIn/WhatsApp
         gmail_user = self.client()
         with patch("builtins.print"):
             self.post(gmail_user, "code", {"email": "maker@gmail.com"})
         self.post(gmail_user, "login", {"email": "maker@gmail.com", "code": web.codes["maker@gmail.com"][0], "name": "GmailMaker", "role": "Founder"})
-        self.post(gmail_user, "products", dict(PRODUCT, url="https://indietool.net"), 400)
-        # Non-matching work email can submit without proof-of-work links (goes to pending_review)
+        gm_res = self.post(gmail_user, "products", dict(PRODUCT, name="GmailApp", url="https://gmailapp.net"))
+        self.assertEqual(gm_res["status"], "pending_review")
+        # Non-matching work email can also submit cleanly to pending_review
         res_sub = self.post(user_c, "products", dict(PRODUCT, url="https://indietool.net"))
         pid = res_sub["id"]
         self.assertEqual(res_sub["status"], "pending_review")
@@ -442,7 +443,7 @@ class Journey(unittest.TestCase):
             db.query("UPDATE people SET admin=1 WHERE email=?", "superadmin@example.org")
         ov = admin.get("/api/admin/overview").json()
         self.assertGreaterEqual(ov["summary"]["total_users"], 4)
-        self.assertEqual(ov["summary"]["pending_requests"], 2)
+        self.assertEqual(ov["summary"]["pending_requests"], 3)
         self.assertEqual(len(ov["users"]), ov["summary"]["total_users"])
         self.assertEqual(self.post(admin, f"admin/requests/{rpid}/approve", {})["status"], "published")
         self.assertEqual(self.post(admin, f"admin/requests/{rpid2}/reject", {"reason": "Not owner"})["status"], "rejected")

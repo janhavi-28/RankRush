@@ -3,11 +3,6 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Check, RefreshCw } from "lucide-react";
 import { Logo } from "./Logo";
 import {
-  ACCENT_PALETTE,
-  BG_PALETTE,
-  ColorPalettePicker,
-} from "./ColorPalette";
-import {
   api,
   categories,
   fallbackImage,
@@ -28,12 +23,6 @@ const FREE_EMAILS = new Set([
   "aol.com",
   "live.com",
 ]);
-
-function isWorkEmail(email: string): boolean {
-  if (!email || !email.includes("@")) return false;
-  const mailDom = email.split("@")[1].trim().toLowerCase();
-  return Boolean(mailDom && !FREE_EMAILS.has(mailDom));
-}
 
 function checkDomainMatch(email: string, rawUrl: string): boolean {
   if (!email || !email.includes("@") || !rawUrl) return false;
@@ -66,17 +55,6 @@ export function EditorModal({
 }) {
   const [logo, setLogo] = useState(initial?.logo || "");
   const [shot, setShot] = useState(initial?.shot || "");
-  const [bg, setBg] = useState(
-    (initial?.preview_settings?.bg || "#fafaf8").toLowerCase(),
-  );
-  const [accent, setAccent] = useState(
-    (initial?.preview_settings?.accent || "#b64500").toLowerCase(),
-  );
-  const [showWm, setShowWm] = useState(
-    initial?.preview_settings
-      ? Boolean(initial.preview_settings.show_watermark)
-      : !isPremium,
-  );
   const [error, setError] = useState("");
   const [fetching, setFetching] = useState(false);
   const [fetched, setFetched] = useState(false);
@@ -101,8 +79,6 @@ export function EditorModal({
     (serverEmailMatch !== null
       ? serverEmailMatch
       : checkDomainMatch(userEmail || "", typedUrl));
-  const hasCompanyEmail =
-    Boolean(verifiedCompanyEmail) || isWorkEmail(userEmail || "");
   const needsApproval =
     !initial?.is_verified && Boolean(typedUrl) && !emailMatches;
 
@@ -204,9 +180,6 @@ export function EditorModal({
       company_email: verifiedCompanyEmail || "",
       logo: logo || fallbackImage(String(fields.name), 200),
       shot: shot || fallbackImage(String(fields.name), 800),
-      ...(isPremium
-        ? { previewStyle: { bg, accent, show_watermark: showWm } }
-        : {}),
     };
   }
 
@@ -329,33 +302,39 @@ export function EditorModal({
           </label>
         </div>
 
-        {(selectedPricing === "Paid" || selectedPricing === "Freemium") && (
-          <div className="rr-alert rr-alert-note" style={{ display: "grid", gap: 8 }}>
-            <strong>Share coupon codes (Optional)</strong>
-            <small>
-              If you give 5–50 single-use trial coupon codes, you may get 5 bonus
-              points and future benefits once approved (plus 48h Advanced Analytics free).
-            </small>
-            <label className="rr-label">
-              Offer label
-              <input
-                name="pass_label"
-                maxLength={60}
-                defaultValue="2-day Pro pass"
-                placeholder="2-day Pro pass"
-              />
-            </label>
-            <label className="rr-label">
-              Single-use coupon codes (one per line or comma-separated)
-              <textarea
-                name="pass_codes"
-                rows={3}
-                maxLength={4000}
-                placeholder={"PRO-TRIAL-001\nPRO-TRIAL-002\nPRO-TRIAL-003\nPRO-TRIAL-004\nPRO-TRIAL-005"}
-              />
-            </label>
-          </div>
-        )}
+        <div className="rr-alert rr-alert-note" style={{ display: "grid", gap: 8 }}>
+          <strong>2-day Pro pass coupon codes (Optional)</strong>
+          <small>
+            For Paid or Freemium products: share 5–50 single-use trial codes and you
+            may get 5 bonus points and future benefits once approved (plus 48h Advanced
+            Analytics free).
+            {selectedPricing === "Free"
+              ? " Switch Pricing above to Paid or Freemium to attach coupon codes."
+              : ""}
+          </small>
+          {(selectedPricing === "Paid" || selectedPricing === "Freemium") && (
+            <>
+              <label className="rr-label">
+                Offer label
+                <input
+                  name="pass_label"
+                  maxLength={60}
+                  defaultValue="2-day Pro pass"
+                  placeholder="2-day Pro pass"
+                />
+              </label>
+              <label className="rr-label">
+                Single-use coupon codes (one per line or comma-separated)
+                <textarea
+                  name="pass_codes"
+                  rows={3}
+                  maxLength={4000}
+                  placeholder={"PRO-TRIAL-001\nPRO-TRIAL-002\nPRO-TRIAL-003\nPRO-TRIAL-004\nPRO-TRIAL-005"}
+                />
+              </label>
+            </>
+          )}
+        </div>
 
         {["Logo", "Social preview image"].map((label, i) => {
           const ready = i ? Boolean(shot) : Boolean(logo);
@@ -390,28 +369,10 @@ export function EditorModal({
         })}
 
         {isPremium && (
-          <div className="rr-editor-colors">
-            <ColorPalettePicker
-              label="Preview background color"
-              colors={BG_PALETTE}
-              value={bg}
-              onChange={setBg}
-            />
-            <ColorPalettePicker
-              label="Preview accent color"
-              colors={ACCENT_PALETTE}
-              value={accent}
-              onChange={setAccent}
-            />
-            <label className="rr-check">
-              <input
-                type="checkbox"
-                checked={showWm}
-                onChange={(e) => setShowWm(e.target.checked)}
-              />
-              <span>Show RankRush watermark</span>
-            </label>
-          </div>
+          <small className="rr-field-help">
+            Customize shareable preview colors and watermark anytime inside your Dashboard
+            after publishing.
+          </small>
         )}
 
         {verifiedCompanyEmail && verifiedOtpMatchesProduct && (
@@ -427,7 +388,7 @@ export function EditorModal({
             <small>
               Your signed-in email ({userEmail}) does not match this product domain.
               Verify a company email with a 6-digit OTP (same domain publishes instantly;
-              parent company domain fast-tracks Admin review), or provide proof links below.
+              parent company domain fast-tracks Admin review), or submit for manual review.
             </small>
             <div style={{ display: "grid", gap: 8 }}>
               <label className="rr-label">
@@ -488,45 +449,6 @@ export function EditorModal({
                 </small>
               )}
             </div>
-            <label className="rr-label">
-              GitHub profile or repo URL{hasCompanyEmail ? " (optional)" : ""}
-              <input
-                name="github_url"
-                type="url"
-                required={!hasCompanyEmail}
-                pattern="https?://.+"
-                placeholder="https://github.com/yourname/yourrepo"
-              />
-            </label>
-            <label className="rr-label">
-              LinkedIn profile URL{hasCompanyEmail ? " (optional)" : ""}
-              <input
-                name="linkedin_url"
-                type="url"
-                required={!hasCompanyEmail}
-                pattern="https?://.+"
-                placeholder="https://linkedin.com/in/yourname"
-              />
-            </label>
-            <label className="rr-label">
-              WhatsApp number{hasCompanyEmail ? " (optional)" : ""}
-              <input
-                name="whatsapp"
-                type="tel"
-                required={!hasCompanyEmail}
-                minLength={7}
-                maxLength={40}
-                placeholder="+91 98765 43210"
-              />
-            </label>
-            <label className="rr-label">
-              Short note (optional)
-              <input
-                name="proof_note"
-                maxLength={600}
-                placeholder="Anything else confirming you built this product"
-              />
-            </label>
           </div>
         )}
 

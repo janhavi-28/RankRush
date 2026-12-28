@@ -1254,30 +1254,9 @@ def save(data: Product, req: Request):
             "@" in owner_email
             and owner_email.split("@", 1)[1].strip().lower() not in FREE_EMAIL_DOMAINS
         )
-        has_company_email = owner_is_company or bool(verified_company_email)
         effective_company_email = verified_company_email or (
             owner_email if owner_is_company else ""
         )
-        if needs_approval and not has_company_email:
-            gh = data.github_url.strip()
-            li = data.linkedin_url.strip()
-            wa = data.whatsapp.strip()
-            wa_digits = re.sub(r"\D", "", wa)
-            require(
-                gh.startswith(("https://", "http://")),
-                "Work email is required for instant publishing. Add your GitHub profile or repo URL to request approval.",
-                400,
-            )
-            require(
-                li.startswith(("https://", "http://")),
-                "Add your LinkedIn profile URL to request approval.",
-                400,
-            )
-            require(
-                len(wa_digits) >= 7,
-                "Add a valid WhatsApp number so we can confirm ownership.",
-                400,
-            )
         status = (
             "pending_review"
             if needs_approval

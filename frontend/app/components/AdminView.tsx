@@ -419,23 +419,13 @@ export function AdminView({
                   </td>
                   <td>
                     <div style={{ display: "grid", gap: 4, fontSize: 13 }}>
-                      {r.verified_company_email && (
+                      {r.verified_company_email ? (
                         <span className="rr-chip rr-chip-premium" style={{ width: "fit-content" }}>
                           Company email verified: {r.verified_company_email}
                         </span>
+                      ) : (
+                        <span className="rr-muted-line">No company email provided (manual review)</span>
                       )}
-                      {r.github_url && (
-                        <a href={r.github_url} target="_blank" rel="noopener noreferrer">
-                          GitHub: {r.github_url}
-                        </a>
-                      )}
-                      {r.linkedin_url && (
-                        <a href={r.linkedin_url} target="_blank" rel="noopener noreferrer">
-                          LinkedIn: {r.linkedin_url}
-                        </a>
-                      )}
-                      {r.whatsapp && <span>WhatsApp: {r.whatsapp}</span>}
-                      {r.note && <span className="rr-muted-line">Note: {r.note}</span>}
                     </div>
                   </td>
                   <td>
