@@ -386,12 +386,12 @@ export function EditorModal({
             <small>
               {isHosted
                 ? "Email and DNS verification are unavailable for hosted subdomains (e.g. .vercel.app). You can publish now without the Verified badge, then add /.well-known/rankrush.txt or the meta tag in Dashboard and click Verify."
-                : "Unverified products can still be published right now without the Verified badge. To verify instantly, confirm a matching work email OTP below — or add a .txt file, meta tag, or DNS TXT record in Dashboard after publishing."}
+                : "Unverified products can still be published right now without the Verified badge. Confirm a matching work email OTP below, or verify later in Dashboard using a .txt file, meta tag, or DNS TXT record."}
             </small>
             {!isHosted && (
               <div style={{ display: "grid", gap: 8 }}>
                 <label className="rr-label">
-                  Work email OTP (sent from contact@aivatika.com)
+                  Work email OTP
                   <div className="rr-copy-bar" style={{ gap: 6 }}>
                     <input
                       type="email"
