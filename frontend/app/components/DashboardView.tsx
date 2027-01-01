@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -22,6 +22,7 @@ import {
   isLightHex,
 } from "./ColorPalette";
 import {
+  api,
   channelLabel,
   eventLabel,
   formatDate,
@@ -184,6 +185,19 @@ function ProductDashboardDetail({
   const [showWm, setShowWm] = useState(
     Boolean(p.preview_settings?.show_watermark),
   );
+  const [fbData, setFbData] = useState<{
+    total: number;
+    target: number;
+    clear_counts: Record<string, number>;
+    useful_counts: Record<string, number>;
+    items: { name: string; q1_clear: string; q2_useful: string; q3_note: string; created: number }[];
+  } | null>(null);
+
+  useEffect(() => {
+    api("feedback/" + p.id)
+      .then((res) => setFbData(res))
+      .catch(() => {});
+  }, [p.id]);
 
   const [range, setRange] = useState<"24h" | "7d">("24h");
   const activeSeries = range === "24h" ? p.series_24h : p.series_7d;
@@ -593,6 +607,56 @@ function ProductDashboardDetail({
               </div>
             );
           })()}
+
+          <div className="rr-dash-prem-section">
+            <div className="rr-dash-prem-head">
+              <h4>First 10 Users Feedback</h4>
+              <span className="rr-chip rr-chip-premium">
+                {fbData ? `${Math.min(fbData.total, fbData.target)} / ${fbData.target} received` : "Loading..."}
+              </span>
+            </div>
+            {fbData && fbData.total === 0 ? (
+              <p className="rr-muted-line">
+                No feedback responses yet. Visitors can answer 3 quick questions
+                on your product page.
+              </p>
+            ) : (
+              fbData && (
+                <div style={{ display: "grid", gap: 10 }}>
+                  <div className="rr-muted-line" style={{ fontSize: 12.5 }}>
+                    <strong>Clear what it does:</strong> Yes ({fbData.clear_counts.Yes || 0}) · Somewhat ({fbData.clear_counts.Somewhat || 0}) · No ({fbData.clear_counts.No || 0})
+                    {"  |  "}
+                    <strong>Would try/recommend:</strong> Yes ({fbData.useful_counts.Yes || 0}) · Maybe ({fbData.useful_counts.Maybe || 0}) · No ({fbData.useful_counts.No || 0})
+                  </div>
+                  <div style={{ display: "grid", gap: 8 }}>
+                    {fbData.items.map((item, idx) => (
+                      <div
+                        key={idx}
+                        style={{
+                          padding: "10px 12px",
+                          borderRadius: 10,
+                          border: "1px solid var(--border)",
+                          background: "var(--surface)",
+                          display: "grid",
+                          gap: 4,
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                          <strong style={{ fontSize: 13 }}>{item.name}</strong>
+                          <span className="rr-muted-line" style={{ fontSize: 11.5 }}>
+                            Clear: {item.q1_clear} · Try: {item.q2_useful}
+                          </span>
+                        </div>
+                        {item.q3_note && (
+                          <span style={{ fontSize: 13 }}>{item.q3_note}</span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )
+            )}
+          </div>
 
           <div className="rr-dash-prem-section">
             <div className="rr-dash-prem-head">
