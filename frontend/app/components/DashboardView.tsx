@@ -540,15 +540,19 @@ function ProductDashboardDetail({
                 </div>
                 <p className="rr-muted-line">
                   {hosted
-                    ? "Add the code below using either the .txt file or meta tag, redeploy, then click Verify now (email and DNS are unavailable on hosted subdomains)."
-                    : "Verify using any one method below to earn the green Verified badge."}
+                    ? "Your site is on a hosted subdomain (like Vercel or Netlify), so email and DNS are not available. Follow either option below:"
+                    : "Follow any one option below to earn the green Verified badge:"}
                 </p>
 
                 <div style={{ display: "grid", gap: 6 }}>
                   <small>
-                    <strong>Option 1 — .txt file:</strong> host at{" "}
-                    <code>{p.url.replace(/\/$/, "")}/.well-known/rankrush.txt</code>
+                    <strong>Option 1: Add a .txt file (easiest)</strong>
                   </small>
+                  <ol style={{ margin: "0 0 4px 18px", padding: 0, fontSize: 12.5, color: "var(--ink-secondary)", display: "grid", gap: 2 }}>
+                    <li>In your project, create <code>public/rankrush.txt</code> (or <code>public/.well-known/rankrush.txt</code>).</li>
+                    <li>Paste only the code below inside the file and redeploy your site.</li>
+                    <li>Check <code>{p.url.replace(/\/$/, "")}/rankrush.txt</code> opens, then click <strong>Verify now</strong>.</li>
+                  </ol>
                   <div className="rr-copy-bar">
                     <input
                       type="text"
@@ -568,9 +572,12 @@ function ProductDashboardDetail({
 
                 <div style={{ display: "grid", gap: 6 }}>
                   <small>
-                    <strong>Option 2 — HTML meta tag:</strong> add inside{" "}
-                    <code>&lt;head&gt;</code>
+                    <strong>Option 2: Add an HTML meta tag</strong>
                   </small>
+                  <ol style={{ margin: "0 0 4px 18px", padding: 0, fontSize: 12.5, color: "var(--ink-secondary)", display: "grid", gap: 2 }}>
+                    <li>Copy the tag below and paste it inside the <code>&lt;head&gt;</code> of your homepage.</li>
+                    <li>Save and redeploy your site, then click <strong>Verify now</strong>.</li>
+                  </ol>
                   <div className="rr-copy-bar">
                     <input
                       type="text"
@@ -589,11 +596,16 @@ function ProductDashboardDetail({
                 </div>
 
                 {!hosted && (
-                  <small className="rr-muted-line">
-                    <strong>Option 3 — DNS TXT record:</strong> add a{" "}
-                    <code>TXT</code> record on your root domain with value{" "}
-                    <code>{p.verification_token}</code>.
-                  </small>
+                  <div style={{ display: "grid", gap: 4 }}>
+                    <small>
+                      <strong>Option 3: Add a DNS TXT record (custom domains only)</strong>
+                    </small>
+                    <ol style={{ margin: "0 0 2px 18px", padding: 0, fontSize: 12.5, color: "var(--ink-secondary)", display: "grid", gap: 2 }}>
+                      <li>Open your domain provider (GoDaddy, Cloudflare, Namecheap, or Hostinger).</li>
+                      <li>Add a <code>TXT</code> record with Host <code>@</code> and Value <code>{p.verification_token}</code>.</li>
+                      <li>Save, wait 1 to 5 minutes, then click <strong>Verify now</strong>.</li>
+                    </ol>
+                  </div>
                 )}
 
                 <div>

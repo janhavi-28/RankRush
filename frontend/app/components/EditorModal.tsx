@@ -428,7 +428,7 @@ export function EditorModal({
             </strong>
             <small>
               {isHosted
-                ? "Email and DNS verification are unavailable for hosted subdomains (e.g. .vercel.app). Publish now, then add /.well-known/rankrush.txt or the meta tag in Dashboard and click Verify."
+                ? "Email and DNS verification are not available on hosted subdomains (like .vercel.app or .netlify.app). After publishing: 1) Open your product in Dashboard, 2) Add public/rankrush.txt (or the meta tag) to your site and redeploy, 3) Click Verify now."
                 : "A verified work email is required to list this product. Enter your work email below and confirm the 6-digit OTP."}
             </small>
             {!isHosted && (
