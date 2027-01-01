@@ -1,5 +1,5 @@
 "use client";
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import {
   ArrowUpRight,
   Check,
@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { Logo } from "./Logo";
 import {
+  api,
   channelLabel,
   formatDate,
   formatNumber,
@@ -913,6 +914,9 @@ export function ProductDetailModal({
             </form>
 
             <hr className="rr-divider" />
+            <FirstTenFeedback productId={product.id} user={user} busy={busy} />
+
+            <hr className="rr-divider" />
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -940,5 +944,118 @@ export function ProductDetailModal({
         )
       )}
     </div>
+  );
+}
+
+function FirstTenFeedback({
+  productId,
+  user,
+  busy,
+}: {
+  productId: string;
+  user: Session["user"] | null;
+  busy: boolean;
+}) {
+  const [fb, setFb] = useState<{
+    total: number;
+    target: number;
+    clear_counts: Record<string, number>;
+    useful_counts: Record<string, number>;
+    mine: { q1_clear: string; q2_useful: string; q3_note: string } | null;
+    items: { name: string; q1_clear: string; q2_useful: string; q3_note: string }[];
+  } | null>(null);
+  const [q1, setQ1] = useState("Yes");
+  const [q2, setQ2] = useState("Yes");
+  const [q3, setQ3] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    api("feedback/" + productId)
+      .then((res) => {
+        setFb(res);
+        if (res?.mine) {
+          setQ1(res.mine.q1_clear);
+          setQ2(res.mine.q2_useful);
+          setQ3(res.mine.q3_note || "");
+        }
+      })
+      .catch(() => {});
+  }, [productId]);
+
+  if (!user) return null;
+
+  return (
+    <section>
+      <h3>
+        First 10 Users Feedback
+        {fb ? ` (${Math.min(fb.total, fb.target)}/${fb.target})` : ""}
+      </h3>
+      <p className="rr-muted-line">
+        Help the founder with 3 quick answers about this product.
+      </p>
+      <form
+        className="rr-mt-sm"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setSaving(true);
+          setMsg("");
+          setErr("");
+          try {
+            await api("feedback/" + productId, {
+              q1_clear: q1,
+              q2_useful: q2,
+              q3_note: q3.trim(),
+            });
+            const updated = await api("feedback/" + productId);
+            setFb(updated);
+            setMsg("Thanks for sharing early feedback.");
+          } catch (ex: any) {
+            setErr(ex?.message || "Could not save feedback.");
+          } finally {
+            setSaving(false);
+          }
+        }}
+      >
+        <div className="rr-two-col">
+          <label className="rr-label">
+            1. Is it clear what this product does?
+            <select value={q1} onChange={(e) => setQ1(e.currentTarget.value)}>
+              <option value="Yes">Yes</option>
+              <option value="Somewhat">Somewhat</option>
+              <option value="No">No</option>
+            </select>
+          </label>
+          <label className="rr-label">
+            2. Would you try or recommend it?
+            <select value={q2} onChange={(e) => setQ2(e.currentTarget.value)}>
+              <option value="Yes">Yes</option>
+              <option value="Maybe">Maybe</option>
+              <option value="No">No</option>
+            </select>
+          </label>
+        </div>
+        <label className="rr-label">
+          3. One thing to improve (optional)
+          <input
+            type="text"
+            maxLength={240}
+            value={q3}
+            onChange={(e) => setQ3(e.currentTarget.value)}
+            placeholder="Quick suggestion for the founder..."
+          />
+        </label>
+        {err && <p className="rr-alert rr-alert-error">{err}</p>}
+        {msg && <p className="rr-alert rr-alert-note">{msg}</p>}
+        <button
+          type="submit"
+          className="rr-btn rr-btn-outline rr-btn-sm"
+          disabled={busy || saving}
+        >
+          {saving ? "Saving..." : fb?.mine ? "Update feedback" : "Send feedback"}
+        </button>
+      </form>
+    </section>
   );
 }

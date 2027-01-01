@@ -260,6 +260,15 @@ export function LeaderboardView({
                               <BadgeCheck size={14} aria-hidden="true" />
                             </span>
                           )}
+                          {(p.awards || []).map((award) => (
+                            <span
+                              key={award}
+                              className="rr-chip rr-chip-premium"
+                              style={{ marginLeft: 6, fontSize: 10.5, padding: "1px 6px" }}
+                            >
+                              {award}
+                            </span>
+                          ))}
                         </strong>
                         <span className="rr-board-tagline">{p.tagline}</span>
                       </div>

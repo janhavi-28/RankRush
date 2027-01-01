@@ -12,7 +12,6 @@ type AdminSummary = {
   verified_products: number;
   open_reports: number;
   paid_orders: number;
-  pending_passes?: number;
   pending_requests?: number;
 };
 
@@ -31,15 +30,6 @@ type AdminListingRequest = {
   verified_company_email?: string;
   status: string;
   created: number;
-};
-
-type AdminPassBatch = {
-  product: string;
-  product_name: string;
-  owner_email: string;
-  label: string;
-  status: string;
-  count: number;
 };
 
 type AdminUser = {
@@ -88,7 +78,6 @@ type AdminOverview = {
   users: AdminUser[];
   products: AdminProduct[];
   payments: AdminPayment[];
-  partner_batches?: AdminPassBatch[];
   listing_requests?: AdminListingRequest[];
 };
 
@@ -103,7 +92,7 @@ export function AdminView({
   onModerate: (p: Full, action: "dismiss" | "hide", reason: string) => void;
   onRefreshState: () => Promise<void>;
 }) {
-  const [tab, setTab] = useState<"users" | "products" | "requests" | "passes" | "payments" | "reports">("users");
+  const [tab, setTab] = useState<"users" | "products" | "requests" | "payments" | "reports">("users");
   const [data, setData] = useState<AdminOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
@@ -204,7 +193,6 @@ export function AdminView({
               ["users", `Users (${s?.total_users ?? 0})`],
               ["products", `Products (${s?.published_products ?? 0})`],
               ["requests", `Requests (${s?.pending_requests ?? 0})`],
-              ["passes", `Passes (${s?.pending_passes ?? 0})`],
               ["payments", `Payments (${s?.paid_orders ?? 0})`],
               ["reports", `Reports (${session.queue.length})`],
             ] as const
@@ -476,79 +464,6 @@ export function AdminView({
                 <tr>
                   <td colSpan={5} className="rr-muted-line">
                     No approval requests yet.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {tab === "passes" && data && (
-        <div className="rr-dash-table-card rr-table-wrap">
-          <table className="rr-compare-table">
-            <thead>
-              <tr>
-                <th>Product</th>
-                <th>Owner</th>
-                <th>Pass label</th>
-                <th>Status</th>
-                <th>Count</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(data.partner_batches || []).map((b, idx) => (
-                <tr key={`${b.product}-${b.status}-${idx}`}>
-                  <td><strong>{b.product_name}</strong></td>
-                  <td>{b.owner_email}</td>
-                  <td>{b.label}</td>
-                  <td>
-                    <span className={`rr-chip ${b.status === "available" ? "rr-chip-premium" : ""}`}>
-                      {b.status}
-                    </span>
-                  </td>
-                  <td>{b.count}</td>
-                  <td>
-                    <div className="rr-btn-row">
-                      {b.status === "pending" && (
-                        <button
-                          type="button"
-                          className="rr-btn rr-btn-accent rr-btn-xs"
-                          disabled={working}
-                          onClick={() =>
-                            act(
-                              () => api(`admin/partner-passes/${b.product}/approve`, {}),
-                              `Approved ${b.product_name} passes and granted 48h Analytics free.`,
-                            )
-                          }
-                        >
-                          Approve (+48h)
-                        </button>
-                      )}
-                      {(b.status === "pending" || b.status === "available") && (
-                        <button
-                          type="button"
-                          className="rr-btn rr-btn-outline rr-btn-xs"
-                          disabled={working}
-                          onClick={() =>
-                            act(
-                              () => api(`admin/partner-passes/${b.product}/disable`, {}),
-                              `Disabled unused passes for ${b.product_name}.`,
-                            )
-                          }
-                        >
-                          Disable
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-              {!(data.partner_batches || []).length && (
-                <tr>
-                  <td colSpan={6} className="rr-muted-line">
-                    No partner pass batches submitted yet.
                   </td>
                 </tr>
               )}

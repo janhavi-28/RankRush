@@ -128,3 +128,13 @@ CREATE TABLE IF NOT EXISTS email_otps (
   expires BIGINT NOT NULL,
   PRIMARY KEY(person, email)
 );
+
+CREATE TABLE IF NOT EXISTS product_feedback (
+  product TEXT NOT NULL REFERENCES listings(id),
+  person TEXT NOT NULL REFERENCES people(id),
+  q1_clear TEXT NOT NULL,
+  q2_useful TEXT NOT NULL,
+  q3_note TEXT NOT NULL DEFAULT '',
+  created BIGINT NOT NULL,
+  PRIMARY KEY(product, person)
+);

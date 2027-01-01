@@ -462,62 +462,32 @@ class Journey(unittest.TestCase):
         self.assertTrue(self.post(admin, f"admin/products/{cpid}/verify", {"verified": False})["verified"] is False)
         self.assertEqual(self.post(admin, f"admin/products/{pid}/status", {"status": "suspended"})["status"], "suspended")
 
-    def test_partner_passes_barter_and_redemption(self):
-        # Free product rejected (400)
-        free_owner = self.login(self.client(), "freeowner")
-        fpid = self.post(free_owner, "products", dict(PRODUCT, name="FreeTool", url="https://freetool.example.org", pricing="Free"))["id"]
-        self.post(free_owner, f"partner-passes/{fpid}", {"label": "2-day Pro pass", "codes": "F1\nF2\nF3\nF4\nF5"}, 400)
-
-        # Unverified Paid product publishes immediately, rejected from partner passes (403) until verified
-        paid_owner = self.login(self.client(), "paidowner")
-        ppid = self.post(paid_owner, "products", dict(PRODUCT, name="ProTool", url="https://protool.net", pricing="Paid"))["id"]
-        self.post(paid_owner, f"partner-passes/{ppid}", {"label": "2-day Pro pass", "codes": "P1\nP2\nP3\nP4\nP5"}, 403)
-
-        # Admin approves request (publishes & verifies), then founder submits 5 single-use codes
-        admin = self.login(self.client(), "passadmin")
+    def test_weekly_awards_and_first_ten_feedback(self):
+        maker = self.login(self.client(), "awardmaker")
+        visitor = self.login(self.client(), "earlyuser")
+        pid = self.post(maker, "products", dict(PRODUCT, name="AwardApp", url="https://awardapp.example.org"))["id"]
+        # Seed weekly points + review so Fastest Climber & Most Loved trigger
+        self.post(visitor, f"review/{pid}", {"rating": 5, "body": "Very clean and helpful!"})
         with storage.transaction() as db:
-            db.query("UPDATE people SET admin=1 WHERE email=?", "passadmin@example.org")
-        self.post(admin, f"admin/requests/{ppid}/approve", {})
-        # Fewer than 5 unique codes rejected (400)
-        self.post(paid_owner, f"partner-passes/{ppid}", {"label": "2-day Pro pass", "codes": "CODE1\nCODE2\nCODE1"}, 400)
-        sub = self.post(paid_owner, f"partner-passes/{ppid}", {"label": "2-day Pro pass", "codes": "CODE-A1\nCODE-A2\nCODE-A3\nCODE-A4\nCODE-A5"})
-        self.assertEqual(sub["added"], 5)
-        self.assertEqual(sub["status"], "pending")
-
-        # Pending passes visible in admin overview but not in public rewards
-        ov = admin.get("/api/admin/overview").json()
-        self.assertEqual(ov["summary"]["pending_passes"], 5)
-        self.assertEqual(len(free_owner.get("/api/partner-passes").json()["available"]), 0)
-
-        # Admin approves -> founder receives 48h analytics free
-        app_res = self.post(admin, f"admin/partner-passes/{ppid}/approve", {})
-        self.assertEqual(app_res["approved"], 5)
-        self.assertTrue(self.state(paid_owner)["stats"]["analytics_active"])
-
-        # Public rewards shows 5 available
-        avail = free_owner.get("/api/partner-passes").json()["available"]
-        self.assertEqual(len(avail), 1)
-        self.assertEqual(avail[0]["available_count"], 5)
-
-        # Insufficient points rejected (409)
-        self.post(free_owner, f"rewards/partner-pass/{ppid}", {}, 409)
-
-        # Grant 250 points and redeem atomically
-        with storage.transaction() as db:
-            uid = db.one("SELECT id FROM people WHERE email=?", "freeowner@example.org")["id"]
-            db.query("INSERT INTO ledger VALUES('seed_250',?,?,250,'seed','2026-W01',?)", uid, fpid, web.now())
-        claimed = self.post(free_owner, f"rewards/partner-pass/{ppid}", {})
-        self.assertTrue(claimed["code"].startswith("CODE-A"))
-        self.assertEqual(self.state(free_owner)["stats"]["balance"], 0)
-        self.assertEqual(len(free_owner.get("/api/partner-passes").json()["my_claims"]), 1)
-
-        # Duplicate claim for same product rejected (409)
-        self.post(free_owner, f"rewards/partner-pass/{ppid}", {}, 409)
-
-        # Admin disables remaining 4 passes
-        dis = self.post(admin, f"admin/partner-passes/{ppid}/disable", {})
-        self.assertEqual(dis["disabled"], 4)
-        self.assertEqual(len(free_owner.get("/api/partner-passes").json()["available"]), 0)
+            uid = db.one("SELECT id FROM people WHERE email=?", "awardmaker@example.org")["id"]
+            db.query("INSERT INTO ledger VALUES('award_seed',?,?,12,'visit',?,?)", uid, pid, web.week(), web.now())
+        prod = next(p for p in self.state(maker)["products"] if p["id"] == pid)
+        self.assertIn("Fastest Climber", prod["awards"])
+        self.assertIn("Most Loved", prod["awards"])
+        # Founder cannot submit feedback on own product
+        self.post(maker, f"feedback/{pid}", {"q1_clear": "Yes", "q2_useful": "Yes", "q3_note": "Self"}, 403)
+        # Visitor submits First 10 Users Feedback
+        self.post(visitor, f"feedback/{pid}", {"q1_clear": "Yes", "q2_useful": "Maybe", "q3_note": "Add dark mode"})
+        # Owner sees individual feedback note
+        fb_owner = maker.get(f"/api/feedback/{pid}").json()
+        self.assertEqual(fb_owner["total"], 1)
+        self.assertEqual(fb_owner["target"], 10)
+        self.assertEqual(fb_owner["items"][0]["q3_note"], "Add dark mode")
+        # Non-owner sees aggregate counts only, not private notes list
+        fb_pub = visitor.get(f"/api/feedback/{pid}").json()
+        self.assertEqual(fb_pub["total"], 1)
+        self.assertEqual(fb_pub["items"], [])
+        self.assertEqual(fb_pub["mine"]["q2_useful"], "Maybe")
 
     def test_delete_product_ownership_and_cleanup(self):
         owner = self.login(self.client(), "delowner")
@@ -532,11 +502,11 @@ class Journey(unittest.TestCase):
         self.assertTrue(r_ok.json()["deleted"])
         self.assertEqual(len(self.state(owner)["mine"]), 0)
 
-    def test_company_email_otp_and_listing_coupon_bonus(self):
+    def test_company_email_otp_and_parent_domain(self):
         maker = self.login(self.client(), "otpmaker")
         # Free email domain rejected for company OTP
         self.post(maker, "verify-email/send", {"email": "me@gmail.com"}, 400)
-        # Same-domain OTP allows instant publish as Verified + saves optional coupon codes
+        # Same-domain OTP allows instant publish as Verified
         with patch("builtins.print"):
             sent = self.post(maker, "verify-email/send", {"email": "founder@otpapp.net"})
         self.assertTrue(sent["sent"])
@@ -554,20 +524,10 @@ class Journey(unittest.TestCase):
                 url="https://otpapp.net",
                 pricing="Paid",
                 company_email="founder@otpapp.net",
-                pass_label="2-day Pro pass",
-                pass_codes="OTP-1\nOTP-2\nOTP-3\nOTP-4\nOTP-5",
             ),
         )
         self.assertEqual(res["status"], "published")
-        self.assertEqual(res["passes_added"], 5)
         self.assertTrue(self.state(maker)["mine"][0]["is_verified"])
-        # Admin approves coupon codes -> grants +5 bonus points once
-        admin = self.login(self.client(), "otpadmin")
-        with storage.transaction() as db:
-            db.query("UPDATE people SET admin=1 WHERE email=?", "otpadmin@example.org")
-        app_res = self.post(admin, f"admin/partner-passes/{res['id']}/approve", {})
-        self.assertEqual(app_res["bonus_points"], 5)
-        self.assertEqual(self.state(maker)["stats"]["balance"], 5)
         # Parent company email OTP still publishes unverified (different domain)
         with patch("builtins.print"):
             self.post(maker, "verify-email/send", {"email": "contact@parentco.io"})

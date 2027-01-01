@@ -92,7 +92,6 @@ export function EditorModal({
   const [fetched, setFetched] = useState(false);
   const [serverEmailMatch, setServerEmailMatch] = useState<boolean | null>(null);
   const [typedUrl, setTypedUrl] = useState(initial?.url || prefillUrl || "");
-  const [selectedPricing, setSelectedPricing] = useState(initial?.pricing || prices[0]);
   const [companyEmail, setCompanyEmail] = useState("");
   const [otpSent, setOtpSent] = useState(false);
   const [otpCode, setOtpCode] = useState("");
@@ -323,50 +322,12 @@ export function EditorModal({
           </label>
           <label className="rr-label">
             Pricing
-            <select
-              name="pricing"
-              value={selectedPricing}
-              onChange={(e) => setSelectedPricing(e.currentTarget.value)}
-            >
+            <select name="pricing" defaultValue={initial?.pricing || prices[0]}>
               {prices.map((p) => (
                 <option key={p}>{p}</option>
               ))}
             </select>
           </label>
-        </div>
-
-        <div className="rr-alert rr-alert-note" style={{ display: "grid", gap: 8 }}>
-          <strong>2-day Pro pass coupon codes (Optional)</strong>
-          <small>
-            For Paid or Freemium products: share 5–50 single-use trial codes and you
-            may get 5 bonus points and future benefits once approved (plus 48h Advanced
-            Analytics free).
-            {selectedPricing === "Free"
-              ? " Switch Pricing above to Paid or Freemium to attach coupon codes."
-              : ""}
-          </small>
-          {(selectedPricing === "Paid" || selectedPricing === "Freemium") && (
-            <>
-              <label className="rr-label">
-                Offer label
-                <input
-                  name="pass_label"
-                  maxLength={60}
-                  defaultValue="2-day Pro pass"
-                  placeholder="2-day Pro pass"
-                />
-              </label>
-              <label className="rr-label">
-                Single-use coupon codes (one per line or comma-separated)
-                <textarea
-                  name="pass_codes"
-                  rows={3}
-                  maxLength={4000}
-                  placeholder={"PRO-TRIAL-001\nPRO-TRIAL-002\nPRO-TRIAL-003\nPRO-TRIAL-004\nPRO-TRIAL-005"}
-                />
-              </label>
-            </>
-          )}
         </div>
 
         {["Logo", "Social preview image"].map((label, i) => {
