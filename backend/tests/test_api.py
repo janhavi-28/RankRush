@@ -394,14 +394,21 @@ class Journey(unittest.TestCase):
         user_c = self.login(self.client(), "indie")
         self.post(user_c, "metadata", {"url": "https://google.com"}, 400)
         self.post(user_c, "products", dict(PRODUCT, url="https://google.com"), 400)
-        # Personal Gmail publishes immediately as unverified (no Verified badge)
+        # Personal Gmail without verified work email OTP is rejected on custom domains
         gmail_user = self.client()
         with patch("builtins.print"):
             self.post(gmail_user, "code", {"email": "maker@gmail.com"})
         self.post(gmail_user, "login", {"email": "maker@gmail.com", "code": web.codes["maker@gmail.com"][0], "name": "GmailMaker", "role": "Founder"})
-        gm_res = self.post(gmail_user, "products", dict(PRODUCT, name="GmailApp", url="https://gmailapp.net"))
+        self.post(gmail_user, "products", dict(PRODUCT, name="GmailApp", url="https://gmailapp.net"), 400)
+        # Personal Gmail WITH verified company email OTP publishes cleanly
+        with patch("builtins.print"):
+            self.post(gmail_user, "verify-email/send", {"email": "team@gmailapp.net"})
+        with storage.transaction() as db:
+            gm_otp = db.one("SELECT code FROM email_otps WHERE email='team@gmailapp.net'")["code"]
+        self.post(gmail_user, "verify-email/confirm", {"email": "team@gmailapp.net", "code": gm_otp})
+        gm_res = self.post(gmail_user, "products", dict(PRODUCT, name="GmailApp", url="https://gmailapp.net", company_email="team@gmailapp.net"))
         self.assertEqual(gm_res["status"], "published")
-        self.assertFalse(gm_res["is_verified"])
+        self.assertTrue(gm_res["is_verified"])
         # Non-matching work email also publishes immediately as unverified
         res_sub = self.post(user_c, "products", dict(PRODUCT, url="https://indietool.net"))
         pid = res_sub["id"]
@@ -421,17 +428,19 @@ class Journey(unittest.TestCase):
             res = self.post(user_c, f"products/{pid}/verify", {})
             self.assertTrue(res["verified"])
             self.assertEqual(res["method"], "well_known_txt")
-        # Method 2b: meta tag verification on GmailApp
-        gm_tok = self.state(gmail_user)["mine"][0]["verification_token"]
-        with patch.object(web, "fetch", side_effect=lambda url, limit: (url, "text/html", f'<meta name="rankrush-verify" content="{gm_tok}">'.encode() if not url.endswith(".txt") else b"")):
-            res = self.post(gmail_user, f"products/{gm_res['id']}/verify", {})
+        # Method 2b: meta tag verification on a second unverified product
+        meta_res = self.post(user_c, "products", dict(PRODUCT, name="MetaApp", url="https://metaapp.net"))
+        meta_tok = next(m for m in self.state(user_c)["mine"] if m["id"] == meta_res["id"])["verification_token"]
+        with patch.object(web, "fetch", side_effect=lambda url, limit: (url, "text/html", f'<meta name="rankrush-verify" content="{meta_tok}">'.encode() if not url.endswith(".txt") else b"")):
+            res = self.post(user_c, f"products/{meta_res['id']}/verify", {})
             self.assertTrue(res["verified"])
             self.assertEqual(res["method"], "meta_tag")
         # Method 2c: DNS TXT verification on custom domain
-        dns_res = self.post(user_c, "products", dict(PRODUCT, name="DnsApp", url="https://dnsapp.net"))
+        dns_user = self.login(self.client(), "dnsuser")
+        dns_res = self.post(dns_user, "products", dict(PRODUCT, name="DnsApp", url="https://dnsapp.net"))
         dns_pid = dns_res["id"]
         with patch.object(web, "fetch", side_effect=lambda url, limit: (url, "text/html", b"<html></html>")), patch.object(web, "check_dns_txt", return_value=True):
-            res = self.post(user_c, f"products/{dns_pid}/verify", {})
+            res = self.post(dns_user, f"products/{dns_pid}/verify", {})
             self.assertTrue(res["verified"])
             self.assertEqual(res["method"], "dns_txt")
         # Method 3: Hosted subdomain (*.vercel.app) cannot auto-verify via email or DNS

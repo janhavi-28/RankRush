@@ -381,12 +381,12 @@ export function EditorModal({
             <strong>
               {isHosted
                 ? "Hosted subdomain detected (verify with website code after publishing)"
-                : "Get the Verified badge (optional)"}
+                : "Work email verification (required)"}
             </strong>
             <small>
               {isHosted
-                ? "Email and DNS verification are unavailable for hosted subdomains (e.g. .vercel.app). You can publish now without the Verified badge, then add /.well-known/rankrush.txt or the meta tag in Dashboard and click Verify."
-                : "Unverified products can still be published right now without the Verified badge. Confirm a matching work email OTP below, or verify later in Dashboard using a .txt file, meta tag, or DNS TXT record."}
+                ? "Email and DNS verification are unavailable for hosted subdomains (e.g. .vercel.app). Publish now, then add /.well-known/rankrush.txt or the meta tag in Dashboard and click Verify."
+                : "A verified work email is required to list this product. Enter your work email below and confirm the 6-digit OTP."}
             </small>
             {!isHosted && (
               <div style={{ display: "grid", gap: 8 }}>
@@ -454,7 +454,11 @@ export function EditorModal({
 
         {error && <p className="rr-alert rr-alert-error">{error}</p>}
 
-        <button type="submit" className="rr-btn rr-btn-accent rr-btn-wide">
+        <button
+          type="submit"
+          className="rr-btn rr-btn-accent rr-btn-wide"
+          disabled={needsApproval && !isHosted && !verifiedCompanyEmail}
+        >
           <span>Preview listing</span>
           <ArrowRight size={15} aria-hidden="true" />
         </button>

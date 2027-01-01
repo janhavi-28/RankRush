@@ -1280,8 +1280,18 @@ def save(data: Product, req: Request):
         same_domain_verified = email_matches_domain(owner_email, website) or (
             bool(verified_company_email) and email_matches_domain(verified_company_email, website)
         )
-        # Publish immediately; matching work emails auto-verify, others publish unverified
-        # and can verify anytime via .txt file, meta tag, or DNS TXT record (custom domains).
+        owner_is_company = (
+            "@" in owner_email
+            and owner_email.split("@", 1)[1].strip().lower() not in FREE_EMAIL_DOMAINS
+        )
+        if data.submit and not already_verified and not is_hosted_subdomain(website):
+            require(
+                same_domain_verified or bool(verified_company_email) or owner_is_company,
+                "A verified work email is required to list this product. Verify your work email OTP first.",
+                400,
+            )
+        # Matching work emails auto-verify; hosted subdomains publish unverified
+        # and verify via .txt file or meta tag in Dashboard.
         status = "published" if data.submit else "draft"
         pid = data.id or unique_slug(db, data.name)
         fields = (
