@@ -1977,7 +1977,13 @@ def create_razorpay_order(req: Request):
             )
         except httpx.HTTPError:
             raise HTTPException(503, "Unable to reach Razorpay.")
-        require(r.status_code in (200, 201), "Razorpay order creation failed.", 502)
+        if r.status_code not in (200, 201):
+            err_msg = ""
+            try:
+                err_msg = (r.json().get("error") or {}).get("description") or ""
+            except Exception:
+                err_msg = r.text[:200]
+            raise HTTPException(502, err_msg or "Razorpay order creation failed.")
         order = r.json()
         db.query(
             "INSERT INTO payments(id,person,order_id,payment_id,amount_cents,currency,status,created) VALUES(?,?,?,'',?,?,'created',?)",

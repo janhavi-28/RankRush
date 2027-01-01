@@ -902,6 +902,16 @@ export function DashboardView({
           >
             Back to leaderboard
           </button>
+          {!isPremium && (
+            <button
+              type="button"
+              className="rr-btn rr-btn-outline rr-btn-sm"
+              disabled={busy}
+              onClick={onUpgrade}
+            >
+              Upgrade (${plan?.price_usd ?? 29}/mo)
+            </button>
+          )}
           <button
             type="button"
             className="rr-btn rr-btn-accent rr-btn-sm"

@@ -575,6 +575,10 @@ export default function App() {
       openLogin("Rewards");
       return;
     }
+    if (isPremium) {
+      setNotice("Paid Premium is already active on your account.");
+      return;
+    }
     await run(async () => {
       const order = await api("billing/razorpay/order", {});
       if (!(window as any).Razorpay) {
@@ -606,6 +610,9 @@ export default function App() {
             setNotice("Paid Premium is now active.");
           });
         },
+      });
+      rzp.on("payment.failed", (resp: any) => {
+        setErr(resp?.error?.description || "Payment failed. Please try again.");
       });
       rzp.open();
     });
@@ -672,7 +679,7 @@ export default function App() {
             onQuickList={(url, category) => openEditor(undefined, url, category)}
             onOpenProduct={handleOpenProduct}
             onShareProduct={handleShareProduct}
-            onUpgrade={() => navigate("Rewards")}
+            onUpgrade={startRazorpayUpgrade}
             urlInputRef={urlInputRef}
           />
         )}
