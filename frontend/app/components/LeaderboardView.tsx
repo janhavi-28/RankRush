@@ -235,11 +235,13 @@ export function LeaderboardView({
                 const rank = rankFor(p, tab);
                 const pts = pointsFor(p, tab);
                 const isFirst = rank === 1;
+                const isSecond = rank === 2;
+                const isThird = rank === 3;
 
                 return (
                   <div
                     key={p.id}
-                    className={`rr-board-row ${isFirst ? "is-first" : ""}`}
+                    className={`rr-board-row ${isFirst ? "is-first" : isSecond ? "is-second" : isThird ? "is-third" : ""}`}
                   >
                     <button
                       type="button"

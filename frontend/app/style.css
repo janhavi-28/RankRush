@@ -704,6 +704,26 @@ p {
   background: var(--first-bg);
 }
 
+.rr-board-row.is-second {
+  background: #eef5fd;
+}
+
+.rr-board-row.is-third {
+  background: #eff9f4;
+}
+
+.rr-board-row.is-first .rr-board-rank {
+  color: #b64500;
+}
+
+.rr-board-row.is-second .rr-board-rank {
+  color: #1d4ed8;
+}
+
+.rr-board-row.is-third .rr-board-rank {
+  color: #15803d;
+}
+
 .rr-board-main {
   flex: 1;
   min-width: 0;
