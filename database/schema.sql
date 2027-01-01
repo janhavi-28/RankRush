@@ -138,3 +138,16 @@ CREATE TABLE IF NOT EXISTS product_feedback (
   created BIGINT NOT NULL,
   PRIMARY KEY(product, person)
 );
+
+CREATE TABLE IF NOT EXISTS ad_spots (
+  product TEXT PRIMARY KEY REFERENCES listings(id),
+  owner TEXT NOT NULL REFERENCES people(id),
+  expires BIGINT NOT NULL,
+  created BIGINT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ad_spot_orders (
+  order_id TEXT PRIMARY KEY,
+  product TEXT NOT NULL REFERENCES listings(id),
+  person TEXT NOT NULL REFERENCES people(id)
+);

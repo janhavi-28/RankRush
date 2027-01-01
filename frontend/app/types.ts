@@ -115,6 +115,7 @@ export type Product = {
   card_style?: CardStyle | null;
   is_featured?: boolean;
   is_verified?: boolean;
+  ad_spot_until?: number;
   awards?: string[];
   owner_premium?: boolean;
   custom_domain?: string;
@@ -144,6 +145,7 @@ export type Full = Product & {
   series_24h?: TimeSeries;
   series_7d?: TimeSeries;
   is_verified?: boolean;
+  ad_spot_until?: number;
   awards?: string[];
   verification_token?: string;
   verification_method?: string;

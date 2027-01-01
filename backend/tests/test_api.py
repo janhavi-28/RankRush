@@ -349,9 +349,22 @@ class Journey(unittest.TestCase):
             wh_sig = hmac.new(b"whsec_123", wh_body, hashlib.sha256).hexdigest()
             wh_resp = founder.post("/api/billing/razorpay/webhook", content=wh_body, headers={"x-razorpay-signature": wh_sig})
             self.assertEqual(wh_resp.status_code, 200)
-        # Paid Premium user now appears in homepage premium_spots!
+        # Paid Premium alone does NOT put products into homepage ad rails (bought separately!)
         st = self.state(founder)
         self.assertTrue(st["plan"]["is_premium"])
+        self.assertEqual(len(st["premium_spots"]), 0)
+        # Buy separate ad spot for p1
+        from types import SimpleNamespace
+        with patch.dict("os.environ", {"RAZORPAY_KEY_ID": "rzp_test_123", "RAZORPAY_KEY_SECRET": "sec_123"}):
+            with patch.object(web.httpx, "post", return_value=SimpleNamespace(status_code=200, json=lambda: {"id": "order_ad_001"})):
+                ad_order = self.post(founder, "billing/razorpay/order", {"kind": "ad_spot", "product_id": p1})
+                self.assertEqual(ad_order["order_id"], "order_ad_001")
+                self.assertEqual(ad_order["kind"], "ad_spot")
+            ad_sig = hmac.new(b"sec_123", b"order_ad_001|pay_ad_001", hashlib.sha256).hexdigest()
+            ad_res = self.post(founder, "billing/razorpay/verify", {"razorpay_order_id": "order_ad_001", "razorpay_payment_id": "pay_ad_001", "razorpay_signature": ad_sig})
+            self.assertTrue(ad_res["ok"])
+            self.assertEqual(ad_res["kind"], "ad_spot")
+        st = self.state(founder)
         self.assertEqual(len(st["premium_spots"]), 1)
         self.assertEqual(st["premium_spots"][0]["id"], p1)
         # Unused custom domain DNS endpoints removed (falls through to static GET mount -> 405)

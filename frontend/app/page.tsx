@@ -543,17 +543,20 @@ export default function App() {
   const priceUsd = plan?.price_usd ?? 29;
   const analyticsActive = Boolean(stats?.analytics_active || (stats && stats.until * 1000 > Date.now()));
 
-  async function startRazorpayUpgrade() {
+  async function startRazorpayUpgrade(kind: "premium" | "ad_spot" = "premium", productId = "") {
     if (!user) {
       openLogin("Rewards");
       return;
     }
-    if (isPremium) {
+    if (kind === "premium" && isPremium) {
       setNotice("Paid Premium is already active on your account.");
       return;
     }
     await run(async () => {
-      const order = await api("billing/razorpay/order", {});
+      const order = await api("billing/razorpay/order", {
+        kind,
+        product_id: productId,
+      });
       if (!(window as any).Razorpay) {
         await new Promise<void>((ok, no) => {
           const sc = document.createElement("script");
@@ -569,7 +572,10 @@ export default function App() {
         amount: order.amount,
         currency: order.currency,
         name: "RankRush",
-        description: `Paid Premium ($${priceUsd}/month)`,
+        description:
+          kind === "ad_spot"
+            ? `Homepage ad spot ($${priceUsd}/month)`
+            : `Paid Premium ($${priceUsd}/month)`,
         order_id: order.order_id,
         prefill: { name: order.user_name, email: order.user_email },
         handler: async (resp: any) => {
@@ -580,7 +586,11 @@ export default function App() {
               razorpay_signature: resp.razorpay_signature,
             });
             await refresh();
-            setNotice("Paid Premium is now active.");
+            setNotice(
+              kind === "ad_spot"
+                ? "Homepage ad spot activated for 30 days."
+                : "Paid Premium is now active.",
+            );
           });
         },
       });
@@ -652,7 +662,7 @@ export default function App() {
             onQuickList={(url, category) => openEditor(undefined, url, category)}
             onOpenProduct={handleOpenProduct}
             onShareProduct={handleShareProduct}
-            onUpgrade={startRazorpayUpgrade}
+            onUpgrade={() => startRazorpayUpgrade("premium")}
             urlInputRef={urlInputRef}
           />
         )}
@@ -756,7 +766,8 @@ export default function App() {
                 setNotice("Social preview settings updated.");
               })
             }
-            onUpgrade={startRazorpayUpgrade}
+            onUpgrade={() => startRazorpayUpgrade("premium")}
+            onBuyAdSpot={(pid) => startRazorpayUpgrade("ad_spot", pid)}
             onNavigate={navigate}
           />
         )}
@@ -910,7 +921,7 @@ export default function App() {
                       !plan?.payment_configured ||
                       (session?.premium_spots_left ?? 1) <= 0
                     }
-                    onClick={startRazorpayUpgrade}
+                    onClick={() => startRazorpayUpgrade("premium")}
                   >
                     {(session?.premium_spots_left ?? 1) <= 0
                       ? `All ${session?.premium_spot_limit ?? 10} Premium spots full — Waitlist open`

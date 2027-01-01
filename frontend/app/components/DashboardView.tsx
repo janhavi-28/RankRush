@@ -112,6 +112,7 @@ function ProductDashboardDetail({
   onVerifyProduct,
   onSavePreview,
   onUpgrade,
+  onBuyAdSpot,
   onNavigate,
 }: {
   p: Full;
@@ -136,6 +137,7 @@ function ProductDashboardDetail({
     tagline: string,
   ) => void;
   onUpgrade: () => void;
+  onBuyAdSpot?: (pid: string) => void;
   onNavigate: (page: string) => void;
 }) {
   const stats = session.stats;
@@ -610,6 +612,33 @@ function ProductDashboardDetail({
 
           <div className="rr-dash-prem-section">
             <div className="rr-dash-prem-head">
+              <h4>Homepage ad spot</h4>
+              <span className={`rr-chip ${ranked?.ad_spot_until && ranked.ad_spot_until * 1000 > Date.now() ? "rr-chip-premium" : "rr-chip-muted"}`}>
+                {ranked?.ad_spot_until && ranked.ad_spot_until * 1000 > Date.now()
+                  ? `Active until ${formatDate(ranked.ad_spot_until)}`
+                  : `$${priceUsd}/mo · Bought separately`}
+              </span>
+            </div>
+            <p className="rr-muted-line">
+              Homepage sponsor rail spots are purchased separately per product
+              (not automatically included with Paid Premium).
+            </p>
+            {onBuyAdSpot && !(ranked?.ad_spot_until && ranked.ad_spot_until * 1000 > Date.now()) && (
+              <div>
+                <button
+                  type="button"
+                  className="rr-btn rr-btn-accent rr-btn-sm"
+                  disabled={busy}
+                  onClick={() => onBuyAdSpot(p.id)}
+                >
+                  Buy ad spot for {p.name} (${priceUsd}/mo)
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="rr-dash-prem-section">
+            <div className="rr-dash-prem-head">
               <h4>First 10 Users Feedback</h4>
               <span className="rr-chip rr-chip-premium">
                 {fbData ? `${Math.min(fbData.total, fbData.target)} / ${fbData.target} received` : "Loading..."}
@@ -807,6 +836,7 @@ export function DashboardView({
   onDeleteProduct,
   onSavePreview,
   onUpgrade,
+  onBuyAdSpot,
   onNavigate,
 }: {
   session: Session;
@@ -832,6 +862,7 @@ export function DashboardView({
     tagline: string,
   ) => void;
   onUpgrade: () => void;
+  onBuyAdSpot?: (pid: string) => void;
   onNavigate: (page: string) => void;
 }) {
   const [selectedId, setSelectedId] = useState<string>(() => {
@@ -874,6 +905,7 @@ export function DashboardView({
         onVerifyProduct={onVerifyProduct}
         onSavePreview={onSavePreview}
         onUpgrade={onUpgrade}
+        onBuyAdSpot={onBuyAdSpot}
         onNavigate={onNavigate}
       />
     );

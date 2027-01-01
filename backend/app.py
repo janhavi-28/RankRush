@@ -766,6 +766,12 @@ def state(req: Request, resp: Response):
                 best_loved["awards"].append("Most Loved")
             record_rank_snapshots(db, rows, day_str)
         featured_rows = [r for r in rows if r["is_featured"]]
+        ad_spot_map = {
+            s["product"]: int(s["expires"])
+            for s in db.all("SELECT product,expires FROM ad_spots WHERE expires>?", ts_now)
+        }
+        for r in rows:
+            r["ad_spot_until"] = ad_spot_map.get(r["id"], 0)
         premium_spots = [
             {
                 "id": r["id"],
@@ -777,7 +783,7 @@ def state(req: Request, resp: Response):
                 "pricing": r["pricing"],
             }
             for r in rows
-            if r["owner_premium"]
+            if r["id"] in ad_spot_map
         ][:PREMIUM_SPOT_LIMIT]
         online_row = db.one("SELECT COUNT(*) AS n FROM heartbeats WHERE last_seen>=?", ts_now - 900)
         vis_today_row = db.one(
@@ -1374,6 +1380,9 @@ def delete_product(pid: str, req: Request):
             "product_verifications",
             "partner_passes",
             "listing_requests",
+            "product_feedback",
+            "ad_spot_orders",
+            "ad_spots",
         ):
             db.query(f"DELETE FROM {tbl} WHERE product=?", pid)
         db.query("DELETE FROM listings WHERE id=?", pid)
@@ -1934,19 +1943,13 @@ class PreviewPayload(Data):
 
 def active_premium_spots_count(db, ts_now: int | None = None) -> int:
     t = now() if ts_now is None else ts_now
-    premium_owners = {
-        r["person"]
-        for r in db.all("SELECT person FROM subscriptions WHERE plan='premium' AND expires>?", t)
-    }
-    comp_emails = free_premium_emails()
-    if comp_emails:
-        for r in db.all("SELECT id,email FROM people"):
-            if (r["email"] or "").strip().lower() in comp_emails:
-                premium_owners.add(r["id"])
-    if not premium_owners:
-        return 0
-    rows = db.all("SELECT owner FROM listings WHERE status='published'")
-    return sum(1 for r in rows if r["owner"] in premium_owners)
+    row = db.one(
+        """SELECT COUNT(*) AS n FROM ad_spots a
+           JOIN listings l ON l.id=a.product
+           WHERE a.expires>? AND l.status='published'""",
+        t,
+    )
+    return int(row["n"] if row else 0)
 
 
 def activate_premium_for_user(db, uid: str, days: int = 30):
@@ -1964,13 +1967,47 @@ def activate_premium_for_user(db, uid: str, days: int = 30):
     return exp
 
 
+def activate_ad_spot_for_product(db, uid: str, pid: str, days: int = 30):
+    ts = now()
+    existing = db.one("SELECT expires FROM ad_spots WHERE product=?", pid)
+    base = max(ts, int(existing["expires"])) if existing else ts
+    exp = base + days * 86400
+    db.query(
+        """INSERT INTO ad_spots(product,owner,expires,created) VALUES(?,?,?,?)
+        ON CONFLICT(product) DO UPDATE SET owner=excluded.owner,expires=excluded.expires""",
+        pid,
+        uid,
+        exp,
+        ts,
+    )
+    return exp
+
+
+class RazorpayOrderPayload(Data):
+    kind: str = Field(default="premium", pattern="^(premium|ad_spot)$")
+    product_id: str = Field(default="", max_length=120)
+
+
 @app.post("/api/billing/razorpay/order")
-def create_razorpay_order(req: Request):
+def create_razorpay_order(data: RazorpayOrderPayload, req: Request):
     key_id, key_secret = razorpay_creds()
     require(key_id and key_secret, "Razorpay keys are not configured on the server yet.", 503)
     with transaction() as db:
         u = user(db, req)
-        if not get_plan(db, u["id"])["is_premium"]:
+        if data.kind == "ad_spot":
+            require(data.product_id, "Select a product for the ad spot.", 400)
+            prod = db.one(
+                "SELECT id FROM listings WHERE id=? AND owner=? AND status='published'",
+                data.product_id,
+                u["id"],
+            )
+            require(prod, "Published product not found.", 404)
+            require(
+                active_premium_spots_count(db) < PREMIUM_SPOT_LIMIT,
+                f"All {PREMIUM_SPOT_LIMIT} homepage ad spots are currently filled. You are on the waitlist until a spot opens.",
+                409,
+            )
+        elif not get_plan(db, u["id"])["is_premium"]:
             require(
                 active_premium_spots_count(db) < PREMIUM_SPOT_LIMIT,
                 f"All {PREMIUM_SPOT_LIMIT} homepage Premium spots are currently filled. You are on the waitlist until a spot opens.",
@@ -1978,6 +2015,9 @@ def create_razorpay_order(req: Request):
             )
         amount_cents = PREMIUM_PRICE_USD * 100
         receipt = f"rr_{secrets.token_hex(8)}"
+        notes = {"person": u["id"], "plan": data.kind}
+        if data.kind == "ad_spot":
+            notes["product_id"] = data.product_id
         try:
             r = httpx.post(
                 "https://api.razorpay.com/v1/orders",
@@ -1986,7 +2026,7 @@ def create_razorpay_order(req: Request):
                     "amount": amount_cents,
                     "currency": "USD",
                     "receipt": receipt,
-                    "notes": {"person": u["id"], "plan": "premium"},
+                    "notes": notes,
                 },
                 timeout=10,
             )
@@ -2009,11 +2049,20 @@ def create_razorpay_order(req: Request):
             "USD",
             now(),
         )
+        if data.kind == "ad_spot":
+            db.query(
+                "INSERT INTO ad_spot_orders(order_id,product,person) VALUES(?,?,?) ON CONFLICT(order_id) DO NOTHING",
+                order["id"],
+                data.product_id,
+                u["id"],
+            )
         return {
             "order_id": order["id"],
             "amount": amount_cents,
             "currency": "USD",
             "key_id": key_id,
+            "kind": data.kind,
+            "product_id": data.product_id,
             "user_name": u["name"],
             "user_email": u["email"],
         }
@@ -2047,6 +2096,10 @@ def verify_razorpay_payment(data: RazorpayVerifyPayload, req: Request):
             data.razorpay_payment_id,
             pay["id"],
         )
+        spot_order = db.one("SELECT product FROM ad_spot_orders WHERE order_id=?", data.razorpay_order_id)
+        if spot_order:
+            exp = activate_ad_spot_for_product(db, uid, spot_order["product"], 30)
+            return {"ok": True, "kind": "ad_spot", "product_id": spot_order["product"], "expires": exp}
         exp = activate_premium_for_user(db, uid, 30)
         return {"ok": True, "expires": exp}
 
