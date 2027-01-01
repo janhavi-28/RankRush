@@ -24,8 +24,40 @@ const FREE_EMAILS = new Set([
   "live.com",
 ]);
 
+const HOSTED_SUBDOMAINS = [
+  "vercel.app",
+  "netlify.app",
+  "onrender.com",
+  "github.io",
+  "pages.dev",
+  "web.app",
+  "firebaseapp.com",
+  "railway.app",
+  "fly.dev",
+  "herokuapp.com",
+  "glitch.me",
+  "repl.co",
+  "replit.app",
+  "substack.com",
+  "notion.site",
+  "carrd.co",
+  "webflow.io",
+  "framer.website",
+  "bubbleapps.io",
+  "streamlit.app",
+];
+
+function isHostedSubdomain(rawUrl: string): boolean {
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase().replace(/^www\./, "");
+    return HOSTED_SUBDOMAINS.some((d) => host.endsWith("." + d));
+  } catch {
+    return false;
+  }
+}
+
 function checkDomainMatch(email: string, rawUrl: string): boolean {
-  if (!email || !email.includes("@") || !rawUrl) return false;
+  if (!email || !email.includes("@") || !rawUrl || isHostedSubdomain(rawUrl)) return false;
   const mailDom = email.split("@")[1].trim().toLowerCase();
   if (!mailDom || FREE_EMAILS.has(mailDom)) return false;
   try {
@@ -79,6 +111,7 @@ export function EditorModal({
     (serverEmailMatch !== null
       ? serverEmailMatch
       : checkDomainMatch(userEmail || "", typedUrl));
+  const isHosted = isHostedSubdomain(typedUrl);
   const needsApproval =
     !initial?.is_verified && Boolean(typedUrl) && !emailMatches;
 
@@ -384,71 +417,72 @@ export function EditorModal({
 
         {needsApproval && (
           <div className="rr-alert rr-alert-note" style={{ display: "grid", gap: 10 }}>
-            <strong>Verify with company email OTP or request approval</strong>
+            <strong>
+              {isHosted
+                ? "Hosted subdomain detected (verify with website code after publishing)"
+                : "Get the Verified badge (optional)"}
+            </strong>
             <small>
-              Your signed-in email ({userEmail}) does not match this product domain.
-              Verify a company email with a 6-digit OTP (same domain publishes instantly;
-              parent company domain fast-tracks Admin review), or submit for manual review.
+              {isHosted
+                ? "Email and DNS verification are unavailable for hosted subdomains (e.g. .vercel.app). You can publish now without the Verified badge, then add /.well-known/rankrush.txt or the meta tag in Dashboard and click Verify."
+                : "Unverified products can still be published right now without the Verified badge. To verify instantly, confirm a matching work email OTP below — or add a .txt file, meta tag, or DNS TXT record in Dashboard after publishing."}
             </small>
-            <div style={{ display: "grid", gap: 8 }}>
-              <label className="rr-label">
-                Company email (optional for faster verification)
-                <div className="rr-copy-bar" style={{ gap: 6 }}>
-                  <input
-                    type="email"
-                    value={companyEmail}
-                    disabled={Boolean(verifiedCompanyEmail)}
-                    onChange={(e) => {
-                      setCompanyEmail(e.currentTarget.value);
-                      if (otpErr) setOtpErr("");
-                    }}
-                    placeholder="contact@yourcompany.com"
-                  />
-                  {!verifiedCompanyEmail && (
+            {!isHosted && (
+              <div style={{ display: "grid", gap: 8 }}>
+                <label className="rr-label">
+                  Work email OTP (sent from contact@aivatika.com)
+                  <div className="rr-copy-bar" style={{ gap: 6 }}>
+                    <input
+                      type="email"
+                      value={companyEmail}
+                      disabled={Boolean(verifiedCompanyEmail)}
+                      onChange={(e) => {
+                        setCompanyEmail(e.currentTarget.value);
+                        if (otpErr) setOtpErr("");
+                      }}
+                      placeholder="you@yourproduct.com"
+                    />
+                    {!verifiedCompanyEmail && (
+                      <button
+                        type="button"
+                        className="rr-btn rr-btn-outline rr-btn-sm"
+                        disabled={otpBusy || !companyEmail.trim()}
+                        onClick={sendOtp}
+                      >
+                        {otpBusy ? "Sending..." : otpSent ? "Resend OTP" : "Send OTP"}
+                      </button>
+                    )}
+                  </div>
+                </label>
+                {otpSent && !verifiedCompanyEmail && (
+                  <div className="rr-copy-bar" style={{ gap: 6 }}>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={otpCode}
+                      onChange={(e) => setOtpCode(e.currentTarget.value.replace(/\D/g, ""))}
+                      placeholder="Enter 6-digit OTP"
+                      aria-label="6-digit OTP code"
+                    />
                     <button
                       type="button"
-                      className="rr-btn rr-btn-outline rr-btn-sm"
-                      disabled={otpBusy || !companyEmail.trim()}
-                      onClick={sendOtp}
+                      className="rr-btn rr-btn-accent rr-btn-sm"
+                      disabled={otpBusy || otpCode.length !== 6}
+                      onClick={confirmOtp}
                     >
-                      {otpBusy ? "Sending..." : otpSent ? "Resend OTP" : "Send OTP"}
+                      Verify OTP
                     </button>
-                  )}
-                </div>
-              </label>
-              {otpSent && !verifiedCompanyEmail && (
-                <div className="rr-copy-bar" style={{ gap: 6 }}>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={6}
-                    value={otpCode}
-                    onChange={(e) => setOtpCode(e.currentTarget.value.replace(/\D/g, ""))}
-                    placeholder="Enter 6-digit OTP"
-                    aria-label="6-digit OTP code"
-                  />
-                  <button
-                    type="button"
-                    className="rr-btn rr-btn-accent rr-btn-sm"
-                    disabled={otpBusy || otpCode.length !== 6}
-                    onClick={confirmOtp}
-                  >
-                    Verify OTP
-                  </button>
-                </div>
-              )}
-              {otpErr && (
-                <p role="alert" className="rr-alert rr-alert-error" style={{ margin: 0 }}>
-                  {otpErr}
-                </p>
-              )}
-              {otpMsg && <small className="rr-inline-ok">{otpMsg}</small>}
-              {verifiedCompanyEmail && !verifiedOtpMatchesProduct && (
-                <small className="rr-inline-ok">
-                  Verified parent company email: {verifiedCompanyEmail}
-                </small>
-              )}
-            </div>
+                  </div>
+                )}
+                {otpErr && (
+                  <p role="alert" className="rr-alert rr-alert-error" style={{ margin: 0 }}>
+                    {otpErr}
+                  </p>
+                )}
+                {otpMsg && <small className="rr-inline-ok">{otpMsg}</small>}
+              </div>
+            )}
           </div>
         )}
 
@@ -482,8 +516,8 @@ export function EditorModal({
           </small>
           <p className="rr-alert rr-alert-note">
             {needsApproval
-              ? "Because your email does not match the product domain, this listing will be saved for Admin approval and will appear on the leaderboard once verified."
-              : "Publishing puts your product live immediately and generates unique referral links for X, LinkedIn, Reddit, WhatsApp and direct sharing."}
+              ? "Publishing puts your product live right away (without the Verified badge). You can verify ownership anytime in Dashboard using a .txt file, meta tag, or DNS TXT record (custom domains)."
+              : "Publishing puts your product live immediately as Verified and generates unique referral links for X, LinkedIn, Reddit, WhatsApp and direct sharing."}
           </p>
           <div className="rr-btn-row">
             <button
@@ -507,7 +541,7 @@ export function EditorModal({
               className="rr-btn rr-btn-accent"
               onClick={() => save({ ...preview, submit: true })}
             >
-              {needsApproval ? "Request approval" : "Publish Product"}
+              Publish Product
             </button>
           </div>
         </div>

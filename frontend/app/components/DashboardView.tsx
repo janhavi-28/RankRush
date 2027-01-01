@@ -515,47 +515,88 @@ function ProductDashboardDetail({
             </div>
           </div>
 
-          {!p.is_verified && p.verification_token && onVerifyProduct && (
-            <div className="rr-dash-prem-section">
-              <div className="rr-dash-prem-head">
-                <h4>Ownership verification</h4>
-                <span className="rr-chip rr-chip-muted">Unverified</span>
+          {!p.is_verified && p.verification_token && onVerifyProduct && (() => {
+            const hosted = /\.(vercel\.app|netlify\.app|onrender\.com|github\.io|pages\.dev|web\.app|firebaseapp\.com|railway\.app|fly\.dev|herokuapp\.com|glitch\.me|repl\.co|replit\.app|substack\.com|notion\.site|carrd\.co|webflow\.io|framer\.website|bubbleapps\.io|streamlit\.app)(\/|$)/i.test(p.url);
+            const metaTag = `<meta name="rankrush-verify" content="${p.verification_token}" />`;
+            return (
+              <div className="rr-dash-prem-section" style={{ display: "grid", gap: 10 }}>
+                <div className="rr-dash-prem-head">
+                  <h4>Ownership verification</h4>
+                  <span className="rr-chip rr-chip-muted">
+                    {hosted ? "Unverified · Hosted subdomain" : "Unverified"}
+                  </span>
+                </div>
+                <p className="rr-muted-line">
+                  {hosted
+                    ? "Add the code below using either the .txt file or meta tag, redeploy, then click Verify now (email and DNS are unavailable on hosted subdomains)."
+                    : "Verify using any one method below to earn the green Verified badge."}
+                </p>
+
+                <div style={{ display: "grid", gap: 6 }}>
+                  <small>
+                    <strong>Option 1 — .txt file:</strong> host at{" "}
+                    <code>{p.url.replace(/\/$/, "")}/.well-known/rankrush.txt</code>
+                  </small>
+                  <div className="rr-copy-bar">
+                    <input
+                      type="text"
+                      readOnly
+                      value={p.verification_token}
+                      aria-label="Verification token for .txt file"
+                    />
+                    <button
+                      type="button"
+                      className="rr-btn rr-btn-outline rr-btn-sm"
+                      onClick={() => onCopy(`verify-txt-${p.id}`, p.verification_token || "")}
+                    >
+                      <span>{copied === `verify-txt-${p.id}` ? "Copied" : "Copy code"}</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div style={{ display: "grid", gap: 6 }}>
+                  <small>
+                    <strong>Option 2 — HTML meta tag:</strong> add inside{" "}
+                    <code>&lt;head&gt;</code>
+                  </small>
+                  <div className="rr-copy-bar">
+                    <input
+                      type="text"
+                      readOnly
+                      value={metaTag}
+                      aria-label="Ownership verification meta tag"
+                    />
+                    <button
+                      type="button"
+                      className="rr-btn rr-btn-outline rr-btn-sm"
+                      onClick={() => onCopy(`verify-${p.id}`, metaTag)}
+                    >
+                      <span>{copied === `verify-${p.id}` ? "Copied" : "Copy tag"}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {!hosted && (
+                  <small className="rr-muted-line">
+                    <strong>Option 3 — DNS TXT record:</strong> add a{" "}
+                    <code>TXT</code> record on your root domain with value{" "}
+                    <code>{p.verification_token}</code>.
+                  </small>
+                )}
+
+                <div>
+                  <button
+                    type="button"
+                    className="rr-btn rr-btn-accent rr-btn-sm"
+                    disabled={busy}
+                    onClick={() => onVerifyProduct(p)}
+                  >
+                    Verify now
+                  </button>
+                </div>
               </div>
-              <p className="rr-muted-line">
-                Add this meta tag to your website&apos;s <code>&lt;head&gt;</code>{" "}
-                (or sign in with your company domain email) to earn the{" "}
-                <strong>Verified</strong> badge.
-              </p>
-              <div className="rr-copy-bar">
-                <input
-                  type="text"
-                  readOnly
-                  value={`<meta name="rankrush-verify" content="${p.verification_token}" />`}
-                  aria-label="Ownership verification meta tag"
-                />
-                <button
-                  type="button"
-                  className="rr-btn rr-btn-outline rr-btn-sm"
-                  onClick={() =>
-                    onCopy(
-                      `verify-${p.id}`,
-                      `<meta name="rankrush-verify" content="${p.verification_token}" />`,
-                    )
-                  }
-                >
-                  <span>{copied === `verify-${p.id}` ? "Copied" : "Copy tag"}</span>
-                </button>
-                <button
-                  type="button"
-                  className="rr-btn rr-btn-accent rr-btn-sm"
-                  disabled={busy}
-                  onClick={() => onVerifyProduct(p)}
-                >
-                  Verify now
-                </button>
-              </div>
-            </div>
-          )}
+            );
+          })()}
 
           {onSubmitPasses && (
             <div className="rr-dash-prem-section">

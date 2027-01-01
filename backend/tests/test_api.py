@@ -394,30 +394,55 @@ class Journey(unittest.TestCase):
         user_c = self.login(self.client(), "indie")
         self.post(user_c, "metadata", {"url": "https://google.com"}, 400)
         self.post(user_c, "products", dict(PRODUCT, url="https://google.com"), 400)
-        # Personal Gmail submits cleanly to pending_review without GitHub/LinkedIn/WhatsApp
+        # Personal Gmail publishes immediately as unverified (no Verified badge)
         gmail_user = self.client()
         with patch("builtins.print"):
             self.post(gmail_user, "code", {"email": "maker@gmail.com"})
         self.post(gmail_user, "login", {"email": "maker@gmail.com", "code": web.codes["maker@gmail.com"][0], "name": "GmailMaker", "role": "Founder"})
         gm_res = self.post(gmail_user, "products", dict(PRODUCT, name="GmailApp", url="https://gmailapp.net"))
-        self.assertEqual(gm_res["status"], "pending_review")
-        # Non-matching work email can also submit cleanly to pending_review
+        self.assertEqual(gm_res["status"], "published")
+        self.assertFalse(gm_res["is_verified"])
+        # Non-matching work email also publishes immediately as unverified
         res_sub = self.post(user_c, "products", dict(PRODUCT, url="https://indietool.net"))
         pid = res_sub["id"]
-        self.assertEqual(res_sub["status"], "pending_review")
-        self.assertTrue(res_sub["requires_approval"])
+        self.assertEqual(res_sub["status"], "published")
+        self.assertFalse(res_sub["is_verified"])
         # Duplicate URL caught early on /api/metadata
         self.post(user_c, "metadata", {"url": "https://indietool.net"}, 409)
         mine = self.state(user_c)["mine"][0]
         self.assertFalse(mine["is_verified"])
-        # Meta tag verification promotes pending_review -> published
+        # Method 2a: .well-known/rankrush.txt verification
         tok = mine["verification_token"]
-        with patch.object(web, "fetch", side_effect=lambda url, limit: (url, "text/html", f'<meta name="rankrush-verify" content="{tok}">'.encode())):
+        def fetch_txt(url, limit):
+            if url.endswith("/.well-known/rankrush.txt"):
+                return (url, "text/plain", tok.encode())
+            return (url, "text/html", b"<html></html>")
+        with patch.object(web, "fetch", side_effect=fetch_txt):
             res = self.post(user_c, f"products/{pid}/verify", {})
             self.assertTrue(res["verified"])
+            self.assertEqual(res["method"], "well_known_txt")
+        # Method 2b: meta tag verification on GmailApp
+        gm_tok = self.state(gmail_user)["mine"][0]["verification_token"]
+        with patch.object(web, "fetch", side_effect=lambda url, limit: (url, "text/html", f'<meta name="rankrush-verify" content="{gm_tok}">'.encode() if not url.endswith(".txt") else b"")):
+            res = self.post(gmail_user, f"products/{gm_res['id']}/verify", {})
+            self.assertTrue(res["verified"])
             self.assertEqual(res["method"], "meta_tag")
-        self.assertEqual(self.state(user_c)["mine"][0]["status"], "published")
-        # Work email domain match auto-verifies & publishes instantly
+        # Method 2c: DNS TXT verification on custom domain
+        dns_res = self.post(user_c, "products", dict(PRODUCT, name="DnsApp", url="https://dnsapp.net"))
+        dns_pid = dns_res["id"]
+        with patch.object(web, "fetch", side_effect=lambda url, limit: (url, "text/html", b"<html></html>")), patch.object(web, "check_dns_txt", return_value=True):
+            res = self.post(user_c, f"products/{dns_pid}/verify", {})
+            self.assertTrue(res["verified"])
+            self.assertEqual(res["method"], "dns_txt")
+        # Method 3: Hosted subdomain (*.vercel.app) cannot auto-verify via email or DNS
+        vercel_res = self.post(gmail_user, "products", dict(PRODUCT, name="VercelApp", url="https://acme.vercel.app"))
+        self.assertFalse(vercel_res["is_verified"])
+        with patch.object(web, "fetch", side_effect=lambda url, limit: (url, "text/html", b"<html></html>")), patch.object(web, "check_dns_txt", return_value=True) as dns_mock:
+            res = self.post(gmail_user, f"products/{vercel_res['id']}/verify", {})
+            self.assertFalse(res["verified"])
+            self.assertTrue(res["is_hosted_subdomain"])
+            dns_mock.assert_not_called()
+        # Method 1: Work email domain match auto-verifies & publishes instantly
         corp = self.client()
         with patch("builtins.print"):
             self.post(corp, "code", {"email": "owner@mybrand.example.org"})
@@ -425,28 +450,15 @@ class Journey(unittest.TestCase):
         cpid = self.post(corp, "products", dict(PRODUCT, name="MyBrand", url="https://mybrand.example.org"))["id"]
         self.assertTrue(self.state(corp)["mine"][0]["is_verified"])
         self.assertEqual(self.state(corp)["mine"][0]["verification_method"], "email_domain")
-        # Another Gmail request reviewed by Admin (approve & reject)
-        proof = {
-            "github_url": "https://github.com/indie/indietool",
-            "linkedin_url": "https://linkedin.com/in/indie",
-            "whatsapp": "+91 98765 43210",
-            "proof_note": "I built IndieTool",
-        }
-        req_user = self.login(self.client(), "gmailmaker")
-        rpid = self.post(req_user, "products", dict(PRODUCT, name="ReqApp", url="https://reqapp.net", **proof))["id"]
-        rpid2 = self.post(req_user, "products", dict(PRODUCT, name="BadApp", url="https://badapp.net", **proof))["id"]
         # Non-admin blocked from admin overview
         self.assertEqual(user_c.get("/api/admin/overview").status_code, 403)
-        # Admin can read overview, approve/reject requests, toggle verify, and toggle status
+        # Admin can read overview, toggle verify, and toggle status
         admin = self.login(self.client(), "superadmin")
         with storage.transaction() as db:
             db.query("UPDATE people SET admin=1 WHERE email=?", "superadmin@example.org")
         ov = admin.get("/api/admin/overview").json()
         self.assertGreaterEqual(ov["summary"]["total_users"], 4)
-        self.assertEqual(ov["summary"]["pending_requests"], 3)
         self.assertEqual(len(ov["users"]), ov["summary"]["total_users"])
-        self.assertEqual(self.post(admin, f"admin/requests/{rpid}/approve", {})["status"], "published")
-        self.assertEqual(self.post(admin, f"admin/requests/{rpid2}/reject", {"reason": "Not owner"})["status"], "rejected")
         self.assertTrue(self.post(admin, f"admin/products/{cpid}/verify", {"verified": False})["verified"] is False)
         self.assertEqual(self.post(admin, f"admin/products/{pid}/status", {"status": "suspended"})["status"], "suspended")
 
@@ -456,15 +468,10 @@ class Journey(unittest.TestCase):
         fpid = self.post(free_owner, "products", dict(PRODUCT, name="FreeTool", url="https://freetool.example.org", pricing="Free"))["id"]
         self.post(free_owner, f"partner-passes/{fpid}", {"label": "2-day Pro pass", "codes": "F1\nF2\nF3\nF4\nF5"}, 400)
 
-        # Unverified Paid product rejected (403)
+        # Unverified Paid product publishes immediately, rejected from partner passes (403) until verified
         paid_owner = self.login(self.client(), "paidowner")
-        proof = {
-            "github_url": "https://github.com/paidowner/protool",
-            "linkedin_url": "https://linkedin.com/in/paidowner",
-            "whatsapp": "+91 98765 00001",
-        }
-        ppid = self.post(paid_owner, "products", dict(PRODUCT, name="ProTool", url="https://protool.net", pricing="Paid", **proof))["id"]
-        self.post(paid_owner, f"partner-passes/{ppid}", {"label": "2-day Pro pass", "codes": "P1\nP2\nP3\nP4\nP5"}, 404)
+        ppid = self.post(paid_owner, "products", dict(PRODUCT, name="ProTool", url="https://protool.net", pricing="Paid"))["id"]
+        self.post(paid_owner, f"partner-passes/{ppid}", {"label": "2-day Pro pass", "codes": "P1\nP2\nP3\nP4\nP5"}, 403)
 
         # Admin approves request (publishes & verifies), then founder submits 5 single-use codes
         admin = self.login(self.client(), "passadmin")
@@ -561,7 +568,7 @@ class Journey(unittest.TestCase):
         app_res = self.post(admin, f"admin/partner-passes/{res['id']}/approve", {})
         self.assertEqual(app_res["bonus_points"], 5)
         self.assertEqual(self.state(maker)["stats"]["balance"], 5)
-        # Parent company email OTP attaches verified_company_email on approval request
+        # Parent company email OTP still publishes unverified (different domain)
         with patch("builtins.print"):
             self.post(maker, "verify-email/send", {"email": "contact@parentco.io"})
         with storage.transaction() as db:
@@ -577,7 +584,5 @@ class Journey(unittest.TestCase):
                 company_email="contact@parentco.io",
             ),
         )
-        self.assertEqual(req_res["status"], "pending_review")
-        ov = admin.get("/api/admin/overview").json()
-        matched = next(r for r in ov["listing_requests"] if r["product"] == req_res["id"])
-        self.assertEqual(matched["verified_company_email"], "contact@parentco.io")
+        self.assertEqual(req_res["status"], "published")
+        self.assertFalse(req_res["is_verified"])

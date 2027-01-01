@@ -226,11 +226,22 @@ FREE_EMAIL_DOMAINS = {
     "yahoo.com", "icloud.com", "me.com", "proton.me", "protonmail.com",
     "zoho.com", "aol.com", "mail.com",
 }
+HOSTED_SUBDOMAINS = {
+    "vercel.app", "netlify.app", "onrender.com", "github.io", "pages.dev",
+    "web.app", "firebaseapp.com", "railway.app", "fly.dev", "herokuapp.com",
+    "glitch.me", "repl.co", "replit.app", "substack.com", "notion.site",
+    "carrd.co", "webflow.io", "framer.website", "bubbleapps.io", "streamlit.app",
+}
 
 
 def root_domain(url_or_host: str) -> str:
     host = (urlparse(url_or_host).hostname if "://" in url_or_host else url_or_host) or ""
     return host.lower().strip(".").removeprefix("www.")
+
+
+def is_hosted_subdomain(url: str) -> bool:
+    host = root_domain(url)
+    return any(host.endswith("." + d) for d in HOSTED_SUBDOMAINS)
 
 
 def is_blocked_domain(url: str) -> bool:
@@ -239,7 +250,7 @@ def is_blocked_domain(url: str) -> bool:
 
 
 def email_matches_domain(email: str, url: str) -> bool:
-    if "@" not in (email or ""):
+    if "@" not in (email or "") or is_hosted_subdomain(url):
         return False
     mail_dom = email.split("@", 1)[1].strip().lower()
     if mail_dom in FREE_EMAIL_DOMAINS:
@@ -985,7 +996,7 @@ class EmailOtpConfirm(Data):
 
 def send_email_via_smtp(to_email: str, subject: str, text_body: str) -> bool:
     host = (os.getenv("SMTP_HOST") or "").strip()
-    user_addr = (os.getenv("SMTP_USER") or "").strip()
+    user_addr = (os.getenv("SMTP_USER") or "contact@aivatika.com").strip()
     password = os.getenv("SMTP_PASSWORD") or ""
     if not (host and user_addr and password):
         return False
@@ -1152,6 +1163,7 @@ def metadata(data: Website, req: Request):
     except FetchError as exc:
         raise HTTPException(400, str(exc))
     info["email_matches_domain"] = email_matches_domain(owner_email, str(data.url))
+    info["is_hosted_subdomain"] = is_hosted_subdomain(str(data.url))
     return info
 
 
@@ -1225,11 +1237,6 @@ def save(data: Product, req: Request):
         same_domain_verified = email_matches_domain(owner_email, website) or (
             bool(verified_company_email) and email_matches_domain(verified_company_email, website)
         )
-        needs_approval = bool(
-            data.submit
-            and not already_verified
-            and not same_domain_verified
-        )
         # Validate optional coupon codes when submitted during listing
         unique_pass_codes = []
         raw_pass_codes = data.pass_codes.strip()
@@ -1250,18 +1257,9 @@ def save(data: Product, req: Request):
                 5 <= len(unique_pass_codes) <= 50,
                 "Submit between 5 and 50 unique single-use coupon codes (or leave the coupon box empty).",
             )
-        owner_is_company = (
-            "@" in owner_email
-            and owner_email.split("@", 1)[1].strip().lower() not in FREE_EMAIL_DOMAINS
-        )
-        effective_company_email = verified_company_email or (
-            owner_email if owner_is_company else ""
-        )
-        status = (
-            "pending_review"
-            if needs_approval
-            else ("published" if data.submit else "draft")
-        )
+        # Publish immediately; matching work emails auto-verify, others publish unverified
+        # and can verify anytime via .txt file, meta tag, or DNS TXT record (custom domains).
+        status = "published" if data.submit else "draft"
         pid = data.id or unique_slug(db, data.name)
         fields = (
             data.name,
@@ -1310,40 +1308,6 @@ def save(data: Product, req: Request):
                 )
             return len(unique_pass_codes)
 
-        if needs_approval:
-            ensure_verification(db, pid, owner_email, website)
-            db.query(
-                """INSERT INTO listing_requests(product,owner,github_url,linkedin_url,whatsapp,note,verified_company_email,status,created)
-                   VALUES(?,?,?,?,?,?,?,'pending',?)
-                   ON CONFLICT(product) DO UPDATE SET
-                     github_url=excluded.github_url,
-                     linkedin_url=excluded.linkedin_url,
-                     whatsapp=excluded.whatsapp,
-                     note=excluded.note,
-                     verified_company_email=excluded.verified_company_email,
-                     status='pending',
-                     created=excluded.created""",
-                pid,
-                uid,
-                data.github_url.strip(),
-                data.linkedin_url.strip(),
-                data.whatsapp.strip(),
-                data.proof_note.strip(),
-                effective_company_email,
-                now(),
-            )
-            passes_added = save_optional_passes(pid)
-            notify_admin_listing_request(
-                data.name,
-                website,
-                owner_email,
-                data.github_url.strip(),
-                data.linkedin_url.strip(),
-                data.whatsapp.strip(),
-                data.proof_note.strip(),
-                effective_company_email,
-            )
-            return {"id": pid, "status": "pending_review", "requires_approval": True, "passes_added": passes_added}
         if data.submit:
             db.query("UPDATE listings SET published=?,reason='' WHERE id=?", now(), pid)
             links_for(db, pid)
@@ -1357,12 +1321,14 @@ def save(data: Product, req: Request):
                     tok,
                     now(),
                 )
+                is_ver = True
             else:
-                ensure_verification(db, pid, owner_email, website)
+                ver_info = ensure_verification(db, pid, owner_email, website)
+                is_ver = bool(ver_info and ver_info["verified"])
             passes_added = save_optional_passes(pid)
             if owner and owner["referred_by"]:
                 award(db, owner["referred_by"], "publish", 10, uid)
-            return {"id": pid, "status": status, "passes_added": passes_added}
+            return {"id": pid, "status": status, "is_verified": is_ver, "passes_added": passes_added}
         return {"id": pid, "status": status}
 
 
@@ -1399,6 +1365,24 @@ def delete_product(pid: str, req: Request):
         return {"deleted": True, "id": pid}
 
 
+def check_dns_txt(domain: str, tok: str) -> bool:
+    try:
+        r = httpx.get(
+            "https://cloudflare-dns.com/dns-query",
+            params={"name": domain, "type": "TXT"},
+            headers={"Accept": "application/dns-json"},
+            timeout=6,
+        )
+        if r.status_code != 200:
+            return False
+        for ans in r.json().get("Answer", []):
+            if ans.get("type") == 16 and tok in str(ans.get("data", "")):
+                return True
+    except Exception:
+        return False
+    return False
+
+
 @app.post("/api/products/{pid}/verify")
 def verify_product_ownership(pid: str, req: Request):
     with transaction() as db:
@@ -1409,17 +1393,41 @@ def verify_product_ownership(pid: str, req: Request):
         if ver["verified"]:
             return {"verified": True, "method": ver["method"], "token": ver["token"]}
         tok = ver["token"]
-    try:
-        _, _, raw = fetch(rec["url"], 400_000)
-        body = raw.decode("utf8", errors="ignore")
-    except FetchError as exc:
-        raise HTTPException(400, str(exc))
-    if tok in body:
+    parsed = urlparse(rec["url"])
+    origin = f"{parsed.scheme}://{parsed.netloc}"
+    hosted = is_hosted_subdomain(rec["url"])
+    matched_method = ""
+
+    # 1. Check .well-known/rankrush.txt (and fallback /rankrush.txt)
+    for path in ("/.well-known/rankrush.txt", "/rankrush.txt"):
+        try:
+            _, _, txt_raw = fetch(origin + path, 10_000)
+            if tok in txt_raw.decode("utf8", errors="ignore"):
+                matched_method = "well_known_txt"
+                break
+        except FetchError:
+            continue
+
+    # 2. Check HTML <meta> tag on homepage
+    if not matched_method:
+        try:
+            _, _, raw = fetch(rec["url"], 400_000)
+            if tok in raw.decode("utf8", errors="ignore"):
+                matched_method = "meta_tag"
+        except FetchError:
+            pass
+
+    # 3. Check DNS TXT record (custom domains only; unavailable on hosted subdomains)
+    if not matched_method and not hosted:
+        if check_dns_txt(root_domain(rec["url"]), tok):
+            matched_method = "dns_txt"
+
+    if matched_method:
         with transaction() as db:
             db.query(
-                """INSERT INTO product_verifications(product,token,method,verified,updated) VALUES(?,?,'meta_tag',1,?)
-                ON CONFLICT(product) DO UPDATE SET method='meta_tag',verified=1,updated=excluded.updated""",
-                pid, tok, now(),
+                """INSERT INTO product_verifications(product,token,method,verified,updated) VALUES(?,?,?,?,?)
+                ON CONFLICT(product) DO UPDATE SET method=excluded.method,verified=1,updated=excluded.updated""",
+                pid, tok, matched_method, 1, now(),
             )
             row = db.one("SELECT status,owner FROM listings WHERE id=?", pid)
             if row and row["status"] == "pending_review":
@@ -1429,12 +1437,19 @@ def verify_product_ownership(pid: str, req: Request):
                 owner = db.one("SELECT referred_by FROM people WHERE id=?", row["owner"])
                 if owner and owner["referred_by"]:
                     award(db, owner["referred_by"], "publish", 10, row["owner"])
-        return {"verified": True, "method": "meta_tag", "token": tok}
+        return {"verified": True, "method": matched_method, "token": tok}
+
+    methods_msg = (
+        "/.well-known/rankrush.txt or HTML <meta> tag (email and DNS are unavailable on hosted subdomains)"
+        if hosted
+        else "/.well-known/rankrush.txt, HTML <meta> tag, or DNS TXT record"
+    )
     return {
         "verified": False,
         "method": "",
         "token": tok,
-        "detail": f'Meta tag with content="{tok}" was not found on {rec["url"]}. Add it to your <head> and try again.',
+        "is_hosted_subdomain": hosted,
+        "detail": f'Token "{tok}" was not found via {methods_msg}. Add it, redeploy if needed, and try again.',
     }
 
 
