@@ -332,8 +332,18 @@ export function EditorModal({
 
         {["Logo", "Social preview image"].map((label, i) => {
           const ready = i ? Boolean(shot) : Boolean(logo);
+          const isShot = i === 1;
+          const handleImageFile = async (f: File) => {
+            try {
+              const dataUrl = await imageToJpeg(f, isShot ? 1200 : 200);
+              (isShot ? setShot : setLogo)(dataUrl);
+              setError("");
+            } catch (err: any) {
+              setError(err.message);
+            }
+          };
           return (
-            <label key={label} className="rr-label">
+            <div key={label} className="rr-label">
               <span className="rr-label-row">
                 {label}
                 {ready && (
@@ -345,20 +355,53 @@ export function EditorModal({
               <input
                 type="file"
                 accept="image/png,image/jpeg,image/webp"
+                aria-label={label}
                 onChange={async (e) => {
-                  try {
-                    const f = e.target.files?.[0];
-                    if (f) {
-                      const dataUrl = await imageToJpeg(f, i ? 1200 : 200);
-                      (i ? setShot : setLogo)(dataUrl);
-                      setError("");
-                    }
-                  } catch (err: any) {
-                    setError(err.message);
-                  }
+                  const f = e.target.files?.[0];
+                  if (f) await handleImageFile(f);
                 }}
               />
-            </label>
+              {isShot && (
+                <div
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Paste screenshot area"
+                  onPaste={async (e) => {
+                    const items = Array.from(e.clipboardData?.items || []);
+                    const imgItem = items.find((it) => it.type.startsWith("image/"));
+                    if (imgItem) {
+                      e.preventDefault();
+                      const file = imgItem.getAsFile();
+                      if (file) await handleImageFile(file);
+                    }
+                  }}
+                  style={{
+                    marginTop: 6,
+                    padding: "10px 12px",
+                    borderRadius: 10,
+                    border: "1px dashed #b9b4a6",
+                    background: "var(--surface)",
+                    fontSize: 12.5,
+                    color: "var(--ink-secondary)",
+                    textAlign: "center",
+                    cursor: "pointer",
+                  }}
+                >
+                  {shot ? (
+                    <div style={{ display: "grid", gap: 6, justifyItems: "center" }}>
+                      <img
+                        src={shot}
+                        alt="Social preview thumbnail"
+                        style={{ maxWidth: "100%", maxHeight: 110, borderRadius: 8, objectFit: "cover" }}
+                      />
+                      <small>Click here and press Ctrl+V to replace with a pasted screenshot</small>
+                    </div>
+                  ) : (
+                    <span>Click here and press Ctrl+V to paste a screenshot</span>
+                  )}
+                </div>
+              )}
+            </div>
           );
         })}
 
