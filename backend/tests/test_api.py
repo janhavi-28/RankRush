@@ -488,6 +488,12 @@ class Journey(unittest.TestCase):
         self.assertEqual(fb_pub["total"], 1)
         self.assertEqual(fb_pub["items"], [])
         self.assertEqual(fb_pub["mine"]["q2_useful"], "Maybe")
+        # Badges & Achievements reflect real milestones
+        maker_badges = {b["id"]: b for b in self.state(maker)["badges"]}
+        self.assertTrue(maker_badges["first_launch"]["unlocked"])
+        self.assertFalse(maker_badges["leaderboard_legend"]["unlocked"])
+        visitor_badges = {b["id"]: b for b in self.state(visitor)["badges"]}
+        self.assertTrue(visitor_badges["community_helper"]["unlocked"])
 
     def test_delete_product_ownership_and_cleanup(self):
         owner = self.login(self.client(), "delowner")

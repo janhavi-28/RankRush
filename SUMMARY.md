@@ -33,6 +33,7 @@
 ## Features Live
 - **Weekly Product Awards:** Automatic badges (**Fastest Climber**, **Most Visits**, **Most Loved**) on product cards.
 - **First 10 Users Feedback:** 3 quick questions on each product page for genuine early-user feedback.
+- **Badges & Achievements:** Automatic milestone badges in Dashboard (**First Launch**, **First Share**, **Traffic Starter**, **Rising Star**, **Leaderboard Legend**, **Community Helper**) with progress tracking.
 - **3-tier ownership verification:** Work email / OTP (sent from `contact@aivatika.com`), website code (`.well-known/rankrush.txt`, HTML `<meta>` tag, or DNS `TXT` record), and hosted subdomain detection (`*.vercel.app`, `*.netlify.app`, etc. — `.txt` and `<meta>` only). Unverified products still publish immediately without the **Verified** badge.
 - **Safety:** Major public domains blocked; duplicate URLs rejected early on **Fetch website details** (`409`); inline **Delete -> Confirm / Cancel**; Admin panel (`janhavikolekar33@gmail.com` only).
 - **Deferred ideas:** See [RESEARCH.md](RESEARCH.md) for ideas parked until 50+ active products.

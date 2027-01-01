@@ -1005,6 +1005,49 @@ export function DashboardView({
         )}
       </section>
 
+      {(session.badges || []).length > 0 && (
+        <section className="rr-dash-section">
+          <div className="rr-dash-section-head">
+            <h2>Badges &amp; Achievements</h2>
+            <span className="rr-muted-line">
+              {(session.badges || []).filter((b) => b.unlocked).length} /{" "}
+              {(session.badges || []).length} unlocked
+            </span>
+          </div>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))",
+              gap: 10,
+            }}
+          >
+            {(session.badges || []).map((b) => (
+              <div
+                key={b.id}
+                className="rr-dash-table-card"
+                style={{
+                  padding: "12px 14px",
+                  display: "grid",
+                  gap: 6,
+                  opacity: b.unlocked ? 1 : 0.72,
+                  borderColor: b.unlocked ? "var(--accent-border)" : undefined,
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
+                  <strong style={{ fontSize: 13.5 }}>{b.label}</strong>
+                  <span className={`rr-chip ${b.unlocked ? "rr-chip-premium" : "rr-chip-muted"}`}>
+                    {b.unlocked ? "Unlocked" : `${b.progress}/${b.target}`}
+                  </span>
+                </div>
+                <span className="rr-muted-line" style={{ fontSize: 12 }}>
+                  {b.description}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {session.earnings.length > 0 && (
         <section className="rr-dash-section">
           <div className="rr-dash-section-head">

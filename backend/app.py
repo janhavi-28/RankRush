@@ -948,6 +948,33 @@ def state(req: Request, resp: Response):
                     FROM listings l JOIN reports r ON r.product=l.id AND r.status='open'
                     WHERE l.status='published' GROUP BY l.id ORDER BY COUNT(r.person) DESC,l.created"""
                 )
+        badges = []
+        if u:
+            with transaction(False) as db:
+                pub_count = int(plan_info.get("published_count") or 0)
+                share_count = int(
+                    db.one("SELECT COUNT(*) AS n FROM ledger WHERE person=? AND kind='share' AND amount>0", u["id"])["n"]
+                )
+                visit_count = int(
+                    db.one(
+                        """SELECT COUNT(*) AS n FROM activity a
+                           JOIN listings l ON l.id=a.product
+                           WHERE l.owner=? AND a.kind='visit'""",
+                        u["id"],
+                    )["n"]
+                )
+                fb_given = int(
+                    db.one("SELECT COUNT(*) AS n FROM product_feedback WHERE person=?", u["id"])["n"]
+                )
+                lifetime_pts = int(stats.get("lifetime") or 0)
+            badges = [
+                {"id": "first_launch", "label": "First Launch", "description": "Publish your first product", "progress": min(pub_count, 1), "target": 1, "unlocked": pub_count >= 1},
+                {"id": "first_share", "label": "First Share", "description": "Earn your first share point", "progress": min(share_count, 1), "target": 1, "unlocked": share_count >= 1},
+                {"id": "traffic_starter", "label": "Traffic Starter", "description": "Bring 10 unique referred visitors", "progress": min(visit_count, 10), "target": 10, "unlocked": visit_count >= 10},
+                {"id": "rising_star", "label": "Rising Star", "description": "Earn 25 lifetime referral points", "progress": min(lifetime_pts, 25), "target": 25, "unlocked": lifetime_pts >= 25},
+                {"id": "leaderboard_legend", "label": "Leaderboard Legend", "description": "Earn 100 lifetime referral points", "progress": min(lifetime_pts, 100), "target": 100, "unlocked": lifetime_pts >= 100},
+                {"id": "community_helper", "label": "Community Helper", "description": "Give First 10 Users Feedback", "progress": min(fb_given, 1), "target": 1, "unlocked": fb_given >= 1},
+            ]
         return dict(
             user=u,
             products=rows,
@@ -961,6 +988,7 @@ def state(req: Request, resp: Response):
             plan=plan_info,
             builder_totals=builder_totals,
             earnings=earnings,
+            badges=badges,
             live=live_stats,
             claim_top=claim_top,
             recent_events=recent_events,

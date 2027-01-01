@@ -30,8 +30,8 @@ Core loop to validate first:
 - **Idea:** Founders upload a short audio or video intro of their product.
 - **Why deferred:** Adds storage cost, moderation overhead, and slower page loads. If added later, prefer a simple YouTube or Loom link instead of raw file uploads.
 
-### 6. Scout Badges, Daily Challenges & Profile Customization
-- **Idea:** Unlockable achievement badges, daily point challenges, and customizable user profile themes.
+### 6. Daily Challenges & Profile Customization
+- **Idea:** Daily point challenges and customizable user profile themes.
 - **Why deferred:** Polish features that improve retention *after* recurring daily traffic exists — they do not create initial demand on their own.
 
 ---
@@ -39,3 +39,4 @@ Core loop to validate first:
 ## Active Now (Moved Out of Research)
 - **Weekly Product Awards:** Automatic weekly badges (**Fastest Climber**, **Most Visits**, **Most Loved**) shown on product cards.
 - **First 10 Users Feedback:** Three quick questions on each product page to give founders genuine early-user feedback.
+- **Badges & Achievements:** Milestone badges unlocked in Dashboard (**First Launch**, **First Share**, **Traffic Starter**, **Rising Star**, **Leaderboard Legend**, **Community Helper**).

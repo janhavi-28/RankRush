@@ -218,6 +218,14 @@ export type Session = {
   plan?: PlanInfo;
   builder_totals?: BuilderTotals;
   earnings: { kind: string; amount: number; ts: number }[];
+  badges?: {
+    id: string;
+    label: string;
+    description: string;
+    progress: number;
+    target: number;
+    unlocked: boolean;
+  }[];
   live?: LiveStats;
   claim_top?: { all: number; weekly: number; today: number };
   recent_events?: RecentEvent[];
