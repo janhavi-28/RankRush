@@ -142,13 +142,17 @@ p {
 
 .rr-rail {
   position: fixed;
-  top: 66px;
-  bottom: 8px;
+  top: 76px;
   width: 150px;
-  display: grid;
-  grid-template-rows: repeat(5, minmax(0, 1fr));
-  gap: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
   z-index: 10;
+}
+
+.rr-rail .rr-sponsor-card,
+.rr-rail .rr-sponsor-empty {
+  height: 118px;
 }
 
 .rr-rail-left {

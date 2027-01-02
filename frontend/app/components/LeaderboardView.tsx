@@ -92,8 +92,11 @@ export function LeaderboardView({
     session?.premium_spots_left ?? Math.max(0, spotLimit - premiumSpots.length);
   const leftSpots = premiumSpots.filter((_, idx) => idx % 2 === 0);
   const rightSpots = premiumSpots.filter((_, idx) => idx % 2 === 1);
-  const leftSlots = Array.from({ length: 5 }, (_, i) => leftSpots[i] ?? null);
-  const rightSlots = Array.from({ length: 5 }, (_, i) => rightSpots[i] ?? null);
+  // Show filled paid spots plus only 1 "Advertise here" block per side while spots remain
+  const leftSlots: (PremiumSpot | null)[] =
+    spotsLeft > 0 && leftSpots.length < 5 ? [...leftSpots, null] : leftSpots;
+  const rightSlots: (PremiumSpot | null)[] =
+    spotsLeft > 0 && rightSpots.length < 5 ? [...rightSpots, null] : rightSpots;
   const priceUsd = session?.plan?.price_usd ?? 29;
   const claimPoints = session?.claim_top ? session.claim_top[tab] : 1;
 
@@ -316,6 +319,24 @@ export function LeaderboardView({
             </>
           )}
         </section>
+
+        {spotsLeft > 0 && (
+          <div style={{ display: "flex", justifyContent: "center", marginTop: 14 }}>
+            <button
+              type="button"
+              className="rr-chip rr-chip-premium"
+              onClick={onUpgrade}
+              style={{
+                cursor: "pointer",
+                padding: "7px 14px",
+                fontSize: 13,
+                fontWeight: 600,
+              }}
+            >
+              Get this spot at ${priceUsd}/mo · {spotsLeft}/{spotLimit} spots left
+            </button>
+          </div>
+        )}
 
         <section className="rr-mobile-spots" aria-label="Sponsored products">
           <div className="rr-mobile-spots-grid">
