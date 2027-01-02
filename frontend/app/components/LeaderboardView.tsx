@@ -113,6 +113,7 @@ export function LeaderboardView({
     const normalized =
       cleaned && !/^https?:\/\//i.test(cleaned) ? "https://" + cleaned : cleaned;
     const chosenCategory = category === "All" ? categories[0] : category;
+    setDraftUrl("");
     onQuickList(normalized, chosenCategory);
   }
 
