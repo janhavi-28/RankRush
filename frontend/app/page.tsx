@@ -601,6 +601,25 @@ export default function App() {
     });
   }
 
+  function handleAdvertiseClick() {
+    if (!user) {
+      openLogin("Discover");
+      return;
+    }
+    const publishedMine = (session?.mine || []).filter((p) => p.status === "published");
+    if (publishedMine.length === 0) {
+      setNotice("Publish a product first, then buy a homepage ad spot for it.");
+      openEditor();
+      return;
+    }
+    if (publishedMine.length === 1) {
+      startRazorpayUpgrade("ad_spot", publishedMine[0].id);
+      return;
+    }
+    setModal("AdSpot");
+    setErr("");
+  }
+
   const alerts = (
     <>
       {err && (
@@ -662,7 +681,7 @@ export default function App() {
             onQuickList={(url, category) => openEditor(undefined, url, category)}
             onOpenProduct={handleOpenProduct}
             onShareProduct={handleShareProduct}
-            onUpgrade={() => startRazorpayUpgrade("premium")}
+            onUpgrade={handleAdvertiseClick}
             urlInputRef={urlInputRef}
           />
         )}
@@ -1119,6 +1138,64 @@ export default function App() {
                 are filtered automatically. Rankings track All-time, Weekly
                 (Monday 00:00 IST) and Today (00:00 IST).
               </p>
+            </>
+          )}
+
+          {modal === "AdSpot" && (
+            <>
+              <h2>Buy a homepage ad spot</h2>
+              <p className="rr-modal-lead">
+                Homepage sponsor rail spots (${priceUsd}/mo) are bought separately
+                per product and do not require Paid Premium. Choose which product
+                to feature:
+              </p>
+              <div style={{ display: "grid", gap: 8, marginTop: 12 }}>
+                {(session?.mine || [])
+                  .filter((p) => p.status === "published")
+                  .map((p) => {
+                    const ranked = session?.products.find((item) => item.id === p.id);
+                    const active = Boolean(
+                      ranked?.ad_spot_until && ranked.ad_spot_until * 1000 > Date.now(),
+                    );
+                    return (
+                      <div
+                        key={p.id}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 10,
+                          padding: "10px 12px",
+                          borderRadius: 10,
+                          border: "1px solid var(--border)",
+                          background: "var(--surface)",
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                          <Logo p={p} size="sm" />
+                          <strong style={{ fontSize: 13.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {p.name}
+                          </strong>
+                        </div>
+                        {active ? (
+                          <span className="rr-chip rr-chip-premium">Active</span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="rr-btn rr-btn-accent rr-btn-sm"
+                            disabled={busy}
+                            onClick={() => {
+                              closeModal();
+                              startRazorpayUpgrade("ad_spot", p.id);
+                            }}
+                          >
+                            Pay ${priceUsd}/mo
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+              </div>
             </>
           )}
 
