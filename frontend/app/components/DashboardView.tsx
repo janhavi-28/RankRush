@@ -264,9 +264,9 @@ function ProductDashboardDetail({
     },
     {
       id: "balance",
-      label: "Available Points",
+      label: "Account Wallet",
       value: formatNumber(stats.balance),
-      sub: "Account spendable balance",
+      sub: "Combined across all products",
       icon: Award,
       color: "#059669",
       series: null,
@@ -656,6 +656,14 @@ function ProductDashboardDetail({
                 {fbData ? `${Math.min(fbData.total, fbData.target)} / ${fbData.target} received` : "Loading..."}
               </span>
             </div>
+            {fbData && (
+              <div className="rr-progress-track" aria-hidden="true">
+                <div
+                  className="rr-progress-fill"
+                  style={{ width: `${Math.min(100, (fbData.total / Math.max(1, fbData.target)) * 100)}%` }}
+                />
+              </div>
+            )}
             {fbData && fbData.total === 0 ? (
               <p className="rr-muted-line">
                 No feedback responses yet. Visitors can answer 3 quick questions
@@ -886,6 +894,7 @@ export function DashboardView({
   });
   const [confirmDeleteId, setConfirmDeleteId] = useState<string>("");
   const [deletingId, setDeletingId] = useState<string>("");
+  const [verifyOpenId, setVerifyOpenId] = useState<string>("");
   const stats = session.stats;
   const plan = session.plan;
   const isPremium = Boolean(plan?.is_premium);
@@ -966,12 +975,14 @@ export function DashboardView({
       {!isPremium && (
         <section className="rr-kpi-grid" aria-label="Your points summary">
           <div className="rr-kpi-card">
-            <span>Available points</span>
+            <span>Account Wallet</span>
             <strong>{formatNumber(stats.balance)}</strong>
+            <small>Combined across all products</small>
           </div>
           <div className="rr-kpi-card">
             <span>Lifetime points</span>
             <strong>{formatNumber(stats.lifetime)}</strong>
+            <small>All-time referral earnings</small>
           </div>
         </section>
       )}
@@ -1019,7 +1030,8 @@ export function DashboardView({
               const visitors =
                 p.metrics.find((a) => a.kind === "visit")?.n || 0;
               return (
-                <div key={p.id} className="rr-dash-picker-row">
+                <div key={p.id}>
+                <div className="rr-dash-picker-row">
                   <div className="rr-dash-prod-cell">
                     <Logo p={p} size="sm" />
                     <div className="rr-dash-prod-meta">
@@ -1054,6 +1066,14 @@ export function DashboardView({
                         }}
                       >
                         View
+                      </button>
+                    ) : !isPremium && p.status === "published" && !p.is_verified && p.verification_token && onVerifyProduct ? (
+                      <button
+                        type="button"
+                        className="rr-btn rr-btn-outline rr-btn-sm"
+                        onClick={() => setVerifyOpenId(verifyOpenId === p.id ? "" : p.id)}
+                      >
+                        {verifyOpenId === p.id ? "Close" : "Verify"}
                       </button>
                     ) : (
                       p.status !== "suspended" &&
@@ -1107,6 +1127,43 @@ export function DashboardView({
                       ))}
                   </div>
                 </div>
+                {!isPremium && verifyOpenId === p.id && !p.is_verified && p.verification_token && onVerifyProduct && (
+                  <div
+                    style={{
+                      padding: "12px 16px",
+                      borderTop: "1px solid var(--border)",
+                      background: "var(--bg)",
+                      display: "grid",
+                      gap: 8,
+                    }}
+                  >
+                    <small>
+                      <strong>Verify {p.name}:</strong> add{" "}
+                      <code>{p.verification_token}</code> to{" "}
+                      <code>{p.url.replace(/\/$/, "")}/rankrush.txt</code>, or paste{" "}
+                      <code>{`<meta name="rankrush-verify" content="${p.verification_token}" />`}</code>{" "}
+                      in <code>&lt;head&gt;</code>, then click <strong>Verify now</strong>.
+                    </small>
+                    <div className="rr-btn-row">
+                      <button
+                        type="button"
+                        className="rr-btn rr-btn-outline rr-btn-sm"
+                        onClick={() => onCopy(`free-ver-${p.id}`, p.verification_token || "")}
+                      >
+                        {copied === `free-ver-${p.id}` ? "Copied" : "Copy code"}
+                      </button>
+                      <button
+                        type="button"
+                        className="rr-btn rr-btn-accent rr-btn-sm"
+                        disabled={busy}
+                        onClick={() => onVerifyProduct(p)}
+                      >
+                        Verify now
+                      </button>
+                    </div>
+                  </div>
+                )}
+                </div>
               );
             })}
           </div>
@@ -1150,6 +1207,12 @@ export function DashboardView({
                 <span className="rr-muted-line" style={{ fontSize: 12 }}>
                   {b.description}
                 </span>
+                <div className="rr-progress-track" aria-hidden="true">
+                  <div
+                    className={`rr-progress-fill ${b.unlocked ? "is-done" : ""}`}
+                    style={{ width: `${Math.min(100, (b.progress / Math.max(1, b.target)) * 100)}%` }}
+                  />
+                </div>
               </div>
             ))}
           </div>

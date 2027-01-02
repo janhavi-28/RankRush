@@ -706,14 +706,17 @@ p {
 
 .rr-board-row.is-first {
   background: var(--first-bg);
+  border-left: 3px solid #b64500;
 }
 
 .rr-board-row.is-second {
   background: #eef5fd;
+  border-left: 3px solid #2563eb;
 }
 
 .rr-board-row.is-third {
   background: #eff9f4;
+  border-left: 3px solid #16a34a;
 }
 
 .rr-board-row.is-first .rr-board-rank {
@@ -726,6 +729,91 @@ p {
 
 .rr-board-row.is-third .rr-board-rank {
   color: #15803d;
+}
+
+.rr-award-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0.01em;
+  vertical-align: middle;
+}
+
+.rr-award-orange {
+  background: #fde8d8;
+  color: #9a3412;
+  border: 1px solid #f4c9a8;
+}
+
+.rr-award-blue {
+  background: #dbeafe;
+  color: #1e40af;
+  border: 1px solid #bfdbfe;
+}
+
+.rr-award-green {
+  background: #dcfce7;
+  color: #166534;
+  border: 1px solid #bbf7d0;
+}
+
+.rr-share-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink-secondary);
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background 0.15s, transform 0.15s;
+}
+
+.rr-share-icon-btn:hover {
+  border-color: var(--accent-border);
+  color: var(--accent);
+  background: var(--accent-soft);
+  transform: translateY(-1px);
+}
+
+.rr-progress-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: #ebe7de;
+  overflow: hidden;
+}
+
+.rr-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #b64500;
+  transition: width 0.25s ease;
+}
+
+.rr-progress-fill.is-done {
+  background: #16a34a;
+}
+
+.rr-board-row {
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.rr-kpi-card {
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.rr-kpi-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: 0 4px 16px rgba(23, 21, 15, 0.05);
+  transform: translateY(-1px);
 }
 
 .rr-board-main {

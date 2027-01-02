@@ -1,6 +1,6 @@
 "use client";
 import { FormEvent, useState } from "react";
-import { BadgeCheck, Plus } from "lucide-react";
+import { BadgeCheck, Plus, Share2 } from "lucide-react";
 import { Logo } from "./Logo";
 import {
   api,
@@ -68,6 +68,7 @@ export function LeaderboardView({
   onTabChange,
   onQuickList,
   onOpenProduct,
+  onShareProduct,
   onUpgrade,
   urlInputRef,
 }: {
@@ -266,15 +267,19 @@ export function LeaderboardView({
                               <BadgeCheck size={14} aria-hidden="true" />
                             </span>
                           )}
-                          {(p.awards || []).map((award) => (
-                            <span
-                              key={award}
-                              className="rr-chip rr-chip-premium"
-                              style={{ marginLeft: 6, fontSize: 10.5, padding: "1px 6px" }}
-                            >
-                              {award}
-                            </span>
-                          ))}
+                          {(p.awards || []).map((award) => {
+                            const cls =
+                              award === "Most Visits"
+                                ? "rr-award-blue"
+                                : award === "Most Loved"
+                                  ? "rr-award-green"
+                                  : "rr-award-orange";
+                            return (
+                              <span key={award} className={`rr-award-pill ${cls}`}>
+                                {award}
+                              </span>
+                            );
+                          })}
                         </strong>
                         <span className="rr-board-tagline">{p.tagline}</span>
                       </div>
@@ -284,6 +289,17 @@ export function LeaderboardView({
                       <span className="rr-board-pts">
                         {formatNumber(pts)} pts
                       </span>
+                      {onShareProduct && (
+                        <button
+                          type="button"
+                          className="rr-share-icon-btn"
+                          title={`Share ${p.name}`}
+                          aria-label={`Share ${p.name}`}
+                          onClick={() => onShareProduct(p)}
+                        >
+                          <Share2 size={14} aria-hidden="true" />
+                        </button>
+                      )}
                       <a
                         className={`rr-visit-btn ${isFirst ? "is-first" : ""}`}
                         href={p.url}
